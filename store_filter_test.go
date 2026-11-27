@@ -37,7 +37,7 @@ func TestIsMainGame(t *testing.T) {
 			name:   "独立上架的免费序章",
 			detail: &GameDetail{Type: "game", Name: "The Riftbreaker 银河破裂者：序章", IsFree: true},
 			want:   false,
-			why:   "Steam 把序章当独立免费游戏上架，type 同样是 game",
+			why:    "Steam 把序章当独立免费游戏上架，type 同样是 game",
 		},
 		{
 			name:   "英文 Prologue",
@@ -48,19 +48,19 @@ func TestIsMainGame(t *testing.T) {
 			name:   "付费游戏名中含序章",
 			detail: &GameDetail{Type: "game", Name: "英雄传说：空之轨迹 序章", IsFree: false},
 			want:   true,
-			why:   "付费作品即便名字带序章也是正片，不可误杀",
+			why:    "付费作品即便名字带序章也是正片，不可误杀",
 		},
 		{
 			name:   "免费正片",
 			detail: &GameDetail{Type: "game", Name: "Warframe", IsFree: true},
 			want:   true,
-			why:   "免费但名称无衍生品标记，应放行",
+			why:    "免费但名称无衍生品标记，应放行",
 		},
 		{
 			name:   "类型未知",
 			detail: &GameDetail{Type: "", Name: "780310"},
 			want:   true,
-			why:   "降级结果或旧缓存，无从判定时放行",
+			why:    "降级结果或旧缓存，无从判定时放行",
 		},
 		{
 			name:   "nil",
