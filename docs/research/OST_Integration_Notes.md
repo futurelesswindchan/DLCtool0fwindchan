@@ -263,8 +263,8 @@ kazeusa 做什么：
 
 kazeusa 不做什么：
 ━━━━━━━━━━━━━━━━
-✗ 不下载 manifest
-✗ 不管 depotcache 目录
+✗ 不下载 manifest（只搬运清单包里自带的）
+✓ 把清单包内的 .manifest 写入 depotcache（2026-11-22 起，只新增不覆盖，见 DECISIONS.md）
 ✗ 不写 opensteamtool.toml
 ✗ 不通知 OST "我放了文件"（OST 自己检测）
 ✗ 不等待 OST 确认"已加载"

@@ -12,11 +12,11 @@
 >
 > | 文档 | 覆盖范围 | 状态 |
 > | :--- | :--- | :--- |
-> | `PROGRESS.md` | 记至 08-03，含全部历史阶段与已知残留清单 | 已封存 |
-> | `PROGRESS-2.md` | 08-03 之后 | **当前** |
-> | `DECISIONS.md` | 第一卷 56 条，**OST 行为约束与格式契约在此** | 已封存 |
-> | `DECISIONS-2.md` | 第二卷 34 条，07-30 ~ 08-03 | 已封存 |
-> | `DECISIONS-3.md` | 08-03 之后 | **当前** |
+> | `PROGRESS.md` | v2.1.0 体验优化进度 | **当前** |
+> | `DECISIONS.md` | 2026-11-22 起重写 | **当前** |
+>
+> v2.0 开发期的 `DECISIONS` 三卷与 `PROGRESS` 两卷已从工作区移除，见 git `af600c4^`。
+> 本文其余各处提到的「DECISIONS-2」「详见 DECISIONS.md」等均指这些旧卷。
 
 ---
 
@@ -46,15 +46,21 @@
 │ 部署 .lua 文件到 config/lua/
 ┌─────────────────────▼───────────────────────────┐
 │ 🔧 注入器层 (OpenSteamTool)                      │ ← 咱不管、不碰、不集成其内部逻辑
-│ 自行热重载 Lua（500ms），自动下载 manifest          │
+│ 自行热重载 Lua（500ms）                           │
 └─────────────────────────────────────────────────┘
 ```
 
 **三条铁律：**
 
-- 盒子不写 `config.vdf`（那是注入器的事）
+- 盒子不修改、不覆盖 Steam 已有的任何文件；只新增可还原的数据文件
+  （`config/lua/*.lua`、`depotcache/*.manifest`），且只删除自己写入的文件
 - 盒子不写注入器自身的配置文件
 - 盒子不负责安装/更新/修复注入器
+
+> 第一条于 2026-11-22 细化，原文为「不写 `config.vdf`」。细化原因与 depotcache 写入的约束见 `DECISIONS.md` 同日条目。
+>
+> **定位**：本工具绑定的是社区 Lua 清单格式，执行引擎可替换（`Deployer` / `Detector` 接口）。
+> 当前适配 OpenSteamTool；上游停摆后由同一维护者另开 OpenSteamTool-KazeFork，本工具不依赖它。
 
 ### OST 源码研究确认的关键事实
 
@@ -64,7 +70,7 @@
 | 热重载事件驱动 + 500ms 防抖                          | `LuaFileWatcher.cpp`                            | 文件落盘即生效，无需重启 |
 | Steam 库安装后自动刷新                               | `Hooks_SteamUI.cpp` + `Hooks_Package.cpp`       | 安装文案可写"已添加到库" |
 | 卸载时 `IsOwned()` 的条目会被跳过移除                | 2026-07-27 实测 `steamui.log`                   | 卸载文案需提示可能重启   |
-| Manifest 下载全自动（三级回退）                      | `ManifestClient.cpp`                            | 不需要 manifest 相关功能 |
+| ~~Manifest 下载全自动（三级回退）~~ 上游码源已失效    | `ManifestClient.cpp`                            | 改为写入 depotcache（2026-11-22） |
 | addappid 第二参数被忽略                              | `LuaConfig.cpp:lua_addappid()` + 实测           | 填 1 即可，无语义        |
 | 函数名大小写无关                                     | `LuaConfig.cpp:case_insensitive_global_index()` | 生成 Lua 用全小写即可    |
 | 环境检测 = 3 个 DLL 存在                             | OST 加载链分析                                  | detector 实现确定        |
@@ -637,8 +643,8 @@ MAU 路径下只能取 manifest 文件自身大小，两者差几个数量级。
 
 **用 `/manifest` 而非 `/lua`**（此选择反直觉，故记录于此）：两者同耗 1 次额度，
 但 `/lua` 返回的脚本内 `setManifestid` 数量为 **0**，而 `/manifest` 包内的 lua
-有 13 个（实测 ARK）。多传 11MB 换取数据完整性是值得的——包内 manifest 解析完
-即丢，OST 会自行下载。分段端点 `/lua/basegame` 与 `/lua/dlc` 亦不使用，
+有 13 个（实测 ARK）。多传 11MB 换取数据完整性是值得的。包内 manifest 原先解析完
+即丢，2026-11-22 起改为写入 depotcache（上游码源失效，见 `DECISIONS.md`）。分段端点 `/lua/basegame` 与 `/lua/dlc` 亦不使用，
 各计一次额度反而更贵。
 
 **绝不遍历 `/api/v1/library`**。该端点免额度且支持分页，但遍历十余万条正是该站

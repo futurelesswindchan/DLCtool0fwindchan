@@ -131,8 +131,12 @@ Workshop Item 三种生成器，是否有对应 API 未知。**Workshop 清单**
 
 manifest 文件名规律与 MAU 一致：`<depotID>_<manifestID>.manifest`。
 
-**包内 manifest 解析完即可丢弃**——OST 会自行下载（见 OST_Integration_Notes.md
-第三节的三级回退），v2.0 已解耦这一环。留着只是浪费磁盘。
+~~**包内 manifest 解析完即可丢弃**——OST 会自行下载（见 OST_Integration_Notes.md
+第三节的三级回退），v2.0 已解耦这一环。~~
+
+**2026-11-22 更正**：上游 manifest 码源已失效，包内 manifest 改为写入 `<Steam>/depotcache/`。
+Steam 在本地已有对应 manifest 时不再请求码。维护者已用十六进制比对确认本源的 `.manifest` 可直接使用。
+详见 `DECISIONS.md` 同日条目。
 
 ### lua 的注释结构（`buildDLCNameMap` 依赖它取名称）
 
