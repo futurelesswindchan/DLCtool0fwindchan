@@ -41,9 +41,9 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		// 与 wails.json 的 backgroundColour 及前端 styles/tokens/color.css 的
-		// 浅色 --color-bg 保持一致，避免界面在首帧渲染前闪出别的颜色。
-		// 当前 #f4f2f8（默认浅色主题的冷紫白底），三处共同定义，改一处必须同改另两处。
+		// 与前端 styles/tokens/color.css 的浅色 --color-bg 保持一致，
+		// 避免界面在首帧渲染前闪出别的颜色。
+		// 当前 #f4f2f8（默认浅色主题的冷紫白底），两处共同定义，改一处必须同改另一处。
 		//
 		// 此值是编译期常量，无法随主题切换。选了深色主题的用户在窗口创建的
 		// 那一瞬仍会看到浅底，属 frameless 窗口的固有限制，无绕行方案。

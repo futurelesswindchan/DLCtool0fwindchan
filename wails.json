@@ -1,84 +1,21 @@
 {
+  "$schema": "https://wails.io/schemas/config.v2.json",
   "name": "kazeusa",
   "outputfilename": "kazeusa",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
   "debounceMS": 10,
   "devServer": "localhost:34115",
-  "frontend:devserverurl": "http://localhost:5173",
-  "build": {
-    "devBuildCmd": "npm run dev",
-    "devBuildDir": "./frontend/dist",
-    "preBuildCmd": "npm run build",
-    "postBuildCmd": "",
-    "dir": "./frontend/dist",
-    "nsis": {
-      "variables": {}
-    }
+  "author": {
+    "name": "windchan"
   },
-  "app": {
-    "title": "风兔盒 - 请问您今天要来点DLC吗？",
-    "width": 1200,
-    "height": 700,
-    "minWidth": 800,
-    "minHeight": 600,
-    "maxWidth": 0,
-    "maxHeight": 0,
-    "unsafeUseFullscreenApi": false,
-    "fullscreen": false,
-    "frameless": true,
-    "skipTaskbar": false,
-    "zoom": 100,
-    "alwaysOnTop": false,
-    "menu": null,
-    "hideWindowOnClose": false,
-    "backgroundColour": "#f4f2f8",
-    "assets": {
-      "handler": "embed",
-      "dir": ""
-    },
-    "reloadOnWatch": "",
-    "assetsHandler": null,
-    "bind": [],
-    "categoryName": "Utilities",
-    "chmod": "",
-    "commentLinuxDesktop": "",
+  "info": {
+    "companyName": "windchan",
+    "productName": "风兔盒",
+    "productVersion": "0.0.0",
     "copyright": "Copyright © 2026 windchan",
-    "description": "Steam DLC 清单包管理器",
-    "displayName": "风兔盒",
-    "executableName": "kazeusa",
-    "icon": "./build/appicon.png",
-    "iconDarwin": "",
-    "iconLinux": "",
-    "iconWindows": "",
-    "keywords": "Steam,DLC,清单包,管理器",
-    "licenseFile": "",
-    "linuxDesktopFile": "",
-    "linuxDesktopName": "kazeusa",
-    "linuxDesktopCategories": "Utilities;",
-    "macIcon": "",
-    "macNotarize": null,
-    "macSignIdentity": "",
-    "macSigningIdentity": "",
-    "macUniversalBuild": false,
-    "macUniversalBuildAmd64": "",
-    "macUniversalBuildArm64": "",
-    "osxNotarizeApiKey": "",
-    "osxNotarizeApiIssuer": "",
-    "osxSignIdentity": "",
-    "osxSigningIdentity": "",
-    "packageName": "com.windchan.dlctool",
-    "windowsConsole": false,
-    "windowsIcon": "",
-    "windowsInternalName": "kazeusa",
-    "windowsOriginalFilename": "kazeusa.exe",
-    "windowsProductName": "风兔盒",
-    "windowsProductVersion": "2.0.0.0",
-    "windowsFileVersion": "2.0.0.0",
-    "windowsFileDescription": "Steam DLC 清单包管理器",
-    "windowsCompanyName": "windchan",
-    "windowsLegalCopyright": "Copyright © 2026 windchan"
-  },
-  "logger": {
-    "level": "info"
-  },
-  "logLevelProduction": "error"
+    "comments": "Steam DLC 清单包管理器"
+  }
 }
