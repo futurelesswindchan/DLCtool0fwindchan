@@ -1,6 +1,34 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestDropRetiredSources(t *testing.T) {
+	active := []RepoSource{{Name: "MAU", Enabled: false}, {Name: msiteSourceName, Token: "test-token", Enabled: true}}
+	old := []RepoSource{{Name: "ManifestHub"}, active[0], {Name: "ManifestHub 快照", Enabled: true}, active[1]}
+	original := slices.Clone(old)
+	kept, dropped := dropRetiredSources(old)
+	if !slices.Equal(kept, active) || !slices.Equal(dropped, []string{"ManifestHub", "ManifestHub 快照"}) || !slices.Equal(old, original) {
+		t.Fatal("退役过滤未保留配置内容、顺序或原始输入")
+	}
+	kept, dropped = dropRetiredSources(active)
+	if !slices.Equal(kept, active) || len(dropped) != 0 {
+		t.Fatal("没有退役源时配置应保持原样")
+	}
+	cfg := &AppConfig{RepoSources: old}
+	cm := &ConfigManager{}
+	cm.normalize(cfg)
+	if !slices.Equal(cfg.RepoSources, mergeNewBuiltinSources(active)) {
+		t.Fatal("配置归一化应先退役再补入缺失源")
+	}
+	for _, src := range defaultRepoSources() {
+		if _, retired := retiredSourceNames[src.Name]; retired {
+			t.Errorf("退役源 %q 重新出现在内置列表", src.Name)
+		}
+	}
+}
 
 // TestMergeNewBuiltinSources 验证内置源的合并规则：缺失者补入末尾，
 // 已存在者原样保留。

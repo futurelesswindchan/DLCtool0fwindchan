@@ -4,7 +4,7 @@
 // store_client 让用户找到游戏，本模块判断该游戏是否有清单可用并取回来。
 //
 // 设计要点：
-//   - 聚合三个社区维护的 GitHub 分支型仓库，不自建。清单内容的生产与
+//   - 聚合社区维护的清单源。清单内容的生产与
 //     维护属于社区的事，本工具只负责把文件放对位置。
 //   - 走 codeload.github.com 而非 GitHub API：分支 zip 的下载地址可由
 //     AppID 直接拼出，无需先查询分支列表，因此零 API 配额消耗，
@@ -35,7 +35,7 @@ type RepoKind string
 
 const (
 	// KindGitHubBranch 表示以 AppID 作为分支名的仓库，走 codeload 下载分支 zip。
-	// 三个内置源均为此形态。
+	// 除 Hubcap 外，当前内置源均为此形态。
 	KindGitHubBranch RepoKind = "github-branch"
 
 	// KindZipTemplate 表示用 {app_id} 占位符拼出直链 zip 的仓库。
@@ -64,12 +64,9 @@ const (
 
 	// maxProbeConcurrency 是收录检测的并发上限。
 	//
-	// 源数量增至七个后，无限制并发会同时向 codeload 发六个请求。同一 IP 的
-	// 突发请求可能触发限流，而被限流的响应（429/403）在检测阶段会被判为
-	// probeUnknown，使该源白走一遍下载阶段的镜像链——比串行更慢。
-	//
-	// 取 4 是在「检测总耗时」与「限流风险」之间的折中：七个源分两批完成，
-	// 最坏情形为两倍单次超时，仍在用户可接受的等待范围内。
+	// 同时探测多个 GitHub 源时，突发请求可能触发限流。
+	// 被限流的响应（429/403）在检测阶段会被判为 probeUnknown，
+	// 使该源白走一遍下载阶段的镜像链。限制并发可减少这种额外等待。
 	maxProbeConcurrency = 4
 
 	// lookupTimeout 是单次收录检测（HEAD 请求）的超时上限。
@@ -136,11 +133,8 @@ func defaultRepoSources() []RepoSource {
 		//
 		//	Hubcap          19 个 DLC / 13 个 setManifestid
 		//	MAU              4 个 DLC /  1 个 setManifestid
-		//	ManifestHub 快照  1 个 DLC /  3 个 setManifestid
 		//
-		// 快照源虽有 6.2 万分支（收录广度是 MAU 的 15 倍），但单个游戏的
-		// DLC 覆盖反而更少。广度决定「找不找得到」，完整度决定「找到了够不够
-		// 用」，后者对已经找到清单的用户更重要，故 MAU 系仍居前。
+		// ManifestHub 快照因缺少 manifest 已退役，见决策日志。
 		{Name: "MAU", Kind: KindGitHubBranch, Repo: "Auiowu/ManifestAutoUpdate", Enabled: true},
 		{Name: "MAU 镜像", Kind: KindGitHubBranch, Repo: "Satisl/MAU", Enabled: true},
 
@@ -155,25 +149,6 @@ func defaultRepoSources() []RepoSource {
 		{Name: "MAU fork · bingyu50", Kind: KindGitHubBranch, Repo: "bingyu50/ManifestAutoUpdate", Enabled: true},
 		{Name: "MAU fork · hansaes", Kind: KindGitHubBranch, Repo: "hansaes/ManifestAutoUpdate", Enabled: true},
 		{Name: "MAU fork · tymolu233", Kind: KindGitHubBranch, Repo: "tymolu233/ManifestAutoUpdate", Enabled: true},
-
-		// ManifestHub 被清空前的快照，lua 形态。
-		//
-		// 6.2 万分支，收录广度最大，用于兜住前面各源都没有的冷门游戏。
-		// 置于末位有两个原因：数据停在 2025-07（清单版本偏旧），且单游戏
-		// 的 DLC 覆盖不如 MAU 系。
-		//
-		// 其 lua 有两处与 Hubcap 格式的差异，均已在解析层处理：
-		// setManifestid 只有两个参数（无 fileSize）、主游戏的 addappid
-		// 不带密钥。
-		{Name: "ManifestHub 快照", Kind: KindGitHubBranch, Repo: "SSMGAlt/ManifestHub2", Enabled: true},
-
-		// XXX: ManifestHub 本体已被清空，`git ls-remote --heads` 只返回 main
-		// 一个分支，所有 AppID 分支均返回 404。故默认停用，不让它参与工作——
-		// 启用只会让每次查找都多等一个必然失败的探测。
-		//
-		// 保留条目而非删除：该仓库本体仍存在，将来若恢复分支只需把 Enabled
-		// 改回 true。删掉了反而要重新考证一遍仓库地址与形态。
-		{Name: "ManifestHub", Kind: KindGitHubBranch, Repo: "SteamAutoCracks/ManifestHub", Enabled: false},
 	}
 }
 
@@ -463,7 +438,7 @@ func (r *RepoClient) Fetch(appID string, sourceName string) (string, string, err
 		// 不做这一步的话，未收录的源会把四级镜像链完整走一遍才放弃：
 		// 每个镜像都如实返回 404，而 404 与「代理故障」在下载逻辑里
 		// 无法区分，只能继续重试。实测一个未收录的源要白耗约 20 秒。
-		// 检测本身三源并发，代价不到 3 秒。
+		// 检测本身各源并发，代价不到 3 秒。
 		candidates = r.narrowToHits(candidates, appID)
 	}
 

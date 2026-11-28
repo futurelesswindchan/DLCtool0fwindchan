@@ -532,17 +532,39 @@ func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationRe
 	// 部署成功仍需检查冲突：外部清单可能携带过期或错误的密钥，而注入器
 	// 对同一 AppID 的重复声明取其一且不输出任何警告。一旦落盘便不可观测，
 	// 症状表现为「一切正常，直到下载时解密失败」，故此处是唯一的告知时机。
-	if external := a.externalDeclarations(gp.MainAppID); len(external) > 0 {
+	external := a.externalDeclarations(gp.MainAppID)
+	if len(external) > 0 {
 		a.logger.Warn("AppID %s 另被 %d 个外部清单声明: %s",
 			gp.MainAppID, len(external), strings.Join(external, ", "))
-		return success(fmt.Sprintf(
-			"已入库 %d 个 DLC。注意：另有 %d 个清单文件也声明了这个游戏（%s），"+
-				"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件",
-			len(selectedAppIDs), len(external), strings.Join(external, "、")))
 	}
 
-	return success(fmt.Sprintf(
-		"已入库 %d 个 DLC，Steam 库将在几秒内自动刷新", len(selectedAppIDs)))
+	// 只有本地导入会走到这里还没有 manifest：在线包已在 DownloadFromRepo 拦下。
+	// 用户可能另有渠道放置 manifest，故只提示，不拦截。
+	noManifest := gp.Source == SourceLocalImport && len(gp.ManifestFiles) == 0
+	if noManifest {
+		a.logger.Warn("本地导入的 AppID %s 清单包不含有效 manifest，Steam 下载内容时可能失败", gp.MainAppID)
+	}
+
+	return success(installSuccessMessage(len(selectedAppIDs), external, noManifest))
+}
+
+// installSuccessMessage 组合部署成功后的提示：一条主消息加若干附加提示，用句号连接。
+//
+// 各提示互不覆盖：外部声明冲突与缺少 manifest 可能同时成立，用户需要同时看到。
+func installSuccessMessage(selected int, external []string, noManifest bool) string {
+	var parts []string
+	if len(external) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"已入库 %d 个 DLC。注意：另有 %d 个清单文件也声明了这个游戏（%s），"+
+				"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件",
+			selected, len(external), strings.Join(external, "、")))
+	} else {
+		parts = append(parts, fmt.Sprintf("已入库 %d 个 DLC，Steam 库将在几秒内自动刷新", selected))
+	}
+	if noManifest {
+		parts = append(parts, "注意：这个清单包不含 manifest 文件，Steam 下载游戏内容时可能失败")
+	}
+	return strings.Join(parts, "。")
 }
 
 // RemoveDLCs 移除指定游戏的清单脚本与历史记录。
@@ -860,7 +882,7 @@ func (a *App) GetGameDetail(appID string) (*GameDetail, error) {
 //   - []string: 收录该 AppID 的源名称，未收录时为空切片
 //   - error:    AppID 格式非法时返回
 //
-// 返回空切片意味着三源均未收录，此时界面应就近引导用户改用本地导入，
+// 返回空切片意味着各源均未收录，此时界面应就近引导用户改用本地导入，
 // 而非只显示一句「未找到」把人堵在死路上。
 func (a *App) LookupRepos(appID string) ([]string, error) {
 	names, err := a.repo.Lookup(appID)
@@ -918,6 +940,10 @@ func (a *App) DownloadFromRepo(appID string, sourceName string) (*GamePackage, e
 	// 在解析之后覆写：Lua 路径复用的 processZipFromPath 会将 Source
 	// 填为本地导入（它本是离线入口），此处必须纠正为实际命中的源名。
 	gp.Source = hitSource
+	if len(gp.ManifestFiles) == 0 {
+		a.logger.Warn("源 %s 的 AppID %s 清单包不含有效 manifest", hitSource, appID)
+		return nil, fmt.Errorf("%w（源 %s）", ErrNoManifest, hitSource)
+	}
 	return gp, nil
 }
 
@@ -986,17 +1012,13 @@ func (a *App) processMAUZip(zipPath string) (*GamePackage, error) {
 //
 // 单个 DLC 补齐失败不中断整体：该 DLC 退化为单行注册，其余仍然可用。
 // 这比让整个游戏因为一个 DLC 装不上而完全失败要好。
+//
+// DLC 分支里的 manifest 会被追加到 gp.ManifestFiles：lua 里写了这个 DLC 的
+// setManifestid，depotcache 里就必须有对应的文件，否则该 DLC 照样下载失败。
 func (a *App) enrichPackageDLCs(gp *GamePackage, appIDs []string) {
 	const maxConcurrent = 4
 
-	type result struct {
-		appID      string
-		key        string
-		manifestID string
-		size       int64
-	}
-
-	results := make([]result, len(appIDs))
+	results := make([]dlcCredential, len(appIDs))
 	sem := make(chan struct{}, maxConcurrent)
 	var wg sync.WaitGroup
 
@@ -1007,66 +1029,63 @@ func (a *App) enrichPackageDLCs(gp *GamePackage, appIDs []string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			key, manifestID, size, err := a.fetchDLCDepot(id)
+			cred, err := a.fetchDLCDepot(id)
 			if err != nil {
 				a.logger.Warn("补齐 DLC %s 的密钥失败，将退化为单行注册: %v", id, err)
 				return
 			}
-			results[idx] = result{appID: id, key: key, manifestID: manifestID, size: size}
+			results[idx] = dlcCredential{appID: id, cred: cred}
 		}(i, appID)
 	}
 	wg.Wait()
 
-	filled := 0
-	for _, res := range results {
-		if res.appID == "" || res.key == "" {
-			continue
-		}
-		for i := range gp.DLCs {
-			if gp.DLCs[i].AppID != res.appID {
-				continue
-			}
-			gp.DLCs[i].HasKey = true
-			gp.DLCs[i].DecryptionKey = res.key
-			if res.manifestID != "" {
-				gp.DLCs[i].ManifestID = res.manifestID
-				gp.DLCs[i].FileSize = res.size
-			}
-			filled++
-			break
-		}
-	}
-
-	a.logger.Info("独立 Depot 的 DLC 补齐完成：%d/%d 项", filled, len(appIDs))
+	filled, added := applyDLCCredentials(gp, results)
+	a.logger.Info("独立 Depot 的 DLC 补齐完成：%d/%d 项，追加 manifest %d 个", filled, len(appIDs), added)
 }
 
-// fetchDLCDepot 拉取单个 DLC 自己的分支，取出其密钥与 manifest ID。
+// fetchDLCDepot 拉取单个 DLC 自己的分支，取出其密钥、manifest ID 与 manifest 文件。
 //
 // 返回值：
-//   - string: 解密密钥
-//   - string: manifest ID
-//   - int64:  manifest 文件体积
-//   - error:  未收录或解析失败时返回
-func (a *App) fetchDLCDepot(appID string) (string, string, int64, error) {
+//   - depotCredentials: 取到的凭据。manifestPath 已移到独立的临时目录，
+//     与主包的解压目录一样由 cleanStaleTempDirs 在 24 小时后回收
+//   - error: 未收录或解析失败时返回
+//
+// manifest 留存失败只记 Warn，密钥照常返回：DLC 仍能注册，只是下载内容时
+// 可能因 depotcache 里缺文件而失败，与留存之前的行为相同。
+func (a *App) fetchDLCDepot(appID string) (depotCredentials, error) {
 	// 忽略返回的源名：此处只为补齐单个 DLC 的密钥，来源已由主包记录。
 	zipPath, _, err := a.repo.Fetch(appID, "")
 	if err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
 	defer func() { _ = os.RemoveAll(filepath.Dir(zipPath)) }()
 
 	tempDir, err := os.MkdirTemp("", TempDirPrefix)
 	if err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
-	// DLC 分支的产物只为取两个值，用完即删——不像主包那样需要保留
-	// manifest 文件路径供前端展示。
+	// 分支的解压目录用完即删，里面只有 manifest 需要留下，
+	// 已在下面单独移出。
 	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	if _, err := unzipMAUPackage(zipPath, tempDir); err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
-	return readDepotCredentials(tempDir, appID)
+	cred, err := readDepotCredentials(tempDir, appID)
+	if err != nil {
+		return depotCredentials{}, err
+	}
+
+	if cred.manifestPath != "" {
+		kept, err := retainManifestFile(cred.manifestPath)
+		if err != nil {
+			a.logger.Warn("DLC %s 的 manifest 留存失败，该 DLC 下载时可能失败: %v", appID, err)
+			cred.manifestPath = ""
+		} else {
+			cred.manifestPath = kept
+		}
+	}
+	return cred, nil
 }
 
 // fillNamesFromStore 用商店元数据回填 GamePackage 中缺失的名称。

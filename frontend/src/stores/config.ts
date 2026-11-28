@@ -23,7 +23,7 @@ export type Theme = ThemeName
 export const useConfigStore = defineStore('config', () => {
   const config = ref<AppConfig | null>(null)
 
-  /** 已启用的清单源。ManifestHub 仓库已清空，默认为禁用状态。 */
+  /** 已启用的清单源。 */
   const enabledSources = computed(
     () => config.value?.repoSources?.filter((s) => s.enabled) ?? [],
   )

@@ -111,7 +111,7 @@ func (a *App) unzipFile(zipPath string, destDir string) (string, []string, error
 
 		if isLua {
 			luaPath = destPath
-		} else {
+		} else if manifestNamePattern.MatchString(fileName) {
 			manifestFiles = append(manifestFiles, destPath)
 		}
 	}
@@ -120,7 +120,23 @@ func (a *App) unzipFile(zipPath string, destDir string) (string, []string, error
 		return "", nil, fmt.Errorf("压缩包中未找到 .lua 文件，请确认这是有效的清单包")
 	}
 
-	return luaPath, manifestFiles, nil
+	// 包内目录会被抹平，同名条目可能覆盖之前的文件。按最终落盘内容判断大小。
+	seen := make(map[string]bool)
+	valid := manifestFiles[:0]
+	for _, path := range manifestFiles {
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", nil, fmt.Errorf("检查 manifest 失败: %w", err)
+		}
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			valid = append(valid, path)
+		}
+	}
+	return luaPath, valid, nil
 }
 
 // extractZipEntry 将压缩包中的单个条目写出到指定路径。

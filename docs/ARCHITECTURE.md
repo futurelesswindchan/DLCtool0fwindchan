@@ -249,7 +249,7 @@ Release 的数据目录位于 **exe 同级**，使删除文件夹即等同彻底
     "installedIDs": ["1361511", "1361512"],
     "installedAt": "2026-07-27T00:15:48+08:00",
     "luaFileName": "Monster Hunter Stories_1361510.lua",
-    "source": "ManifestHub"
+    "source": "MAU"
   }
 ]
 ```
@@ -320,7 +320,7 @@ addappid(2224460)
 `addappid` 第二参数无语义（详见 DECISIONS.md 2026-07-27 条），固定填 `1` 仅为与社区脚本视觉一致。
 
 **输入侧比输出侧宽松**。上述契约约束的是本工具**生成**的脚本；**解析**时需容忍
-社区各源的形态差异，现已知两处：
+社区各源的形态差异，现已知两处（均来自已退役的 ManifestHub 快照，现仅见于本地导入）：
 
 | 差异                              | 出现于           | 处理方式                     |
 | :-------------------------------- | :--------------- | :--------------------------- |
@@ -544,7 +544,7 @@ https://codeload.github.com/{repo}/zip/refs/heads/{appID}
 
 #### 内置源
 
-八个内置源，形态与状态均不相同（分支数为 2026-07-29 `git ls-remote` 实测）：
+六个内置源，形态与状态均不相同（分支数为 2026-07-29 `git ls-remote` 实测）：
 
 | 名称                  | Kind            | 标识                            | 状态                                  |
 | :-------------------- | :-------------- | :------------------------------ | :------------------------------------ |
@@ -554,8 +554,8 @@ https://codeload.github.com/{repo}/zip/refs/heads/{appID}
 | MAU fork · bingyu50   | `github-branch` | `bingyu50/ManifestAutoUpdate`   | 13131 分支                            |
 | MAU fork · hansaes    | `github-branch` | `hansaes/ManifestAutoUpdate`    | 6336 分支                             |
 | MAU fork · tymolu233  | `github-branch` | `tymolu233/ManifestAutoUpdate`  | 3140 分支                             |
-| ManifestHub 快照      | `github-branch` | `SSMGAlt/ManifestHub2`          | 62288 分支，lua 形态，数据停在 2025-07 |
-| ManifestHub           | `github-branch` | `SteamAutoCracks/ManifestHub`   | **默认停用**——仓库已清空，仅剩 `main` |
+
+不带 manifest 的 ManifestHub 快照与 ManifestHub 已于 2026-11-27 退役，见 DECISIONS.md。
 
 顺序即优先级。M 站置首位是因其数据完整度显著更高，但它在未配置凭据时自动跳过，
 **MAU 系仍是默认路径**——免凭据可用是底线。
@@ -566,11 +566,8 @@ https://codeload.github.com/{repo}/zip/refs/heads/{appID}
 | :-------------- | --: | ------------: |
 | Hubcap          |  19 |            13 |
 | MAU             |   4 |             1 |
-| ManifestHub 快照 |   1 |             3 |
 
-快照源的收录广度是 MAU 的 15 倍，但单个游戏的 DLC 覆盖反而更少。广度决定
-「找不找得到」，完整度决定「找到了够不够用」——后者对已经找到清单的用户更重要，
-故快照源置于末位，仅用于兜住前面各源都没有的冷门游戏。
+ManifestHub 快照曾以收录广度兜底冷门游戏，因不带 manifest 已于 2026-11-27 退役，见 DECISIONS.md。
 
 **各源并非同构**。07-27 曾假定它们结构等价、一套代码全覆盖，该假定已被实测推翻。
 现存三种包内形态：
@@ -579,7 +576,7 @@ https://codeload.github.com/{repo}/zip/refs/heads/{appID}
 | :------------ | :--------------------------- | :-------------------------- |
 | Hubcap        | `.lua` + 全部 `.manifest`    | lua 路径（三参数 setManifestid） |
 | MAU 系        | `Key.vdf`/`config.vdf` + `.manifest` | MAU 路径（见 5.5）    |
-| ManifestHub 快照 | 仅 `.lua`                 | lua 路径（两参数 setManifestid，主游戏行无密钥） |
+| （已退役）ManifestHub 快照 | 仅 `.lua`，本地导入可能遇到此形态 | lua 路径（两参数 setManifestid，主游戏行无密钥） |
 
 故解析路径按包内实际内容分派（`zipContainsLua` 按扩展名判断），**不按来源假定**。
 这一设计使 MAU 形态的三个 fork 零解析改动即可接入——解析器只认扩展名与内容结构，
@@ -626,6 +623,8 @@ MAU 形态的 `config.json` 实测样本：
 **MAU 的密钥分散于各自分支**：主游戏分支的 `Key.vdf` 只含主 Depot 一个密钥，
 `packagedlcs` 中各 DLC 的密钥在以其 AppID 命名的独立分支内。故解析主包后需对
 缺密钥者各拉一次分支补齐，并发限 4 路。补齐失败则该 DLC 退化为单行注册。
+分支里的 `.manifest` 会移到独立的临时目录并追加到 `ManifestFiles`（与主包一样 24 小时后回收），
+否则 lua 写了该 DLC 的 `setManifestid`，depotcache 里却没有对应文件，DLC 照样无法下载。
 
 MAU 形态的 `FileSize` 语义与 Lua 路径不同：Lua 中该值为 depot 内容总大小，
 MAU 路径下只能取 manifest 文件自身大小，两者差几个数量级。OST 不依赖它校验，
@@ -743,7 +742,7 @@ go build -ldflags "-X main.appVersion=2.0.1"
 自动弹窗，也就没有需要「跳过」的东西。
 
 原设计的 `FetchRepoList`（列出仓库全部收录）已移除，理由见 DECISIONS.md：
-`ManifestHub` 有数万个分支，完整列表对用户无使用价值，搜索是唯一合理入口。
+MAU fork 单个仓库就有上万个分支（bingyu50 实测 13131，2026-07-29），完整列表对用户无使用价值，搜索是唯一合理入口。
 
 #### DTO 约束
 
@@ -922,7 +921,7 @@ frameless 的已知代价，实现时需留意：
   │  底部弱化的拖拽区
   ↓
 游戏页 /game/:appID
-  │  未入库：封面大图 + 简介 + 三源查找进展 + [入库]
+  │  未入库：封面大图 + 简介 + 各源查找进展 + [入库]
   │  已入库：DLC 勾选列表，勾选即生效
   └  [全选] [全不选] [替换清单] [彻底卸载]
 
@@ -932,7 +931,7 @@ frameless 的已知代价，实现时需留意：
 
 设置
   │  环境：Steam 路径 / 注入器状态 / 写入目录
-  │  清单源：三个内置源与最后成功时间（只读）
+  │  清单源：各内置源与最后成功时间（只读）
   │  外观：主题 / 壁纸
   └  关于：版本 / 检查更新 / 数据目录 / 日志 / 外链
 
@@ -990,7 +989,7 @@ frameless 的已知代价，实现时需留意：
   列举上限 8 条以免弹窗高度超出窗口把确认按钮挤出视口
 - 全部取消勾选保留主游戏行，与「彻底卸载」是两件事
 - 界面不展示 manifest ID，展示「获取时间」与「来源」
-- 三源均未收录时给出路而非死路，就近引导至本地导入
+- 各源均未收录时给出路而非死路，就近引导至本地导入
 - 检查更新的结果表述为「仓库有更新」，不称「本地已过期」
 
 ### 动效
@@ -1073,7 +1072,7 @@ PCL2 的活力感来自快速、带过冲、以位移为主的动画。缓动与
 | 网络失败可重试              | Toast 带操作 | 不阻断，可忽略                |
 | 勾选同步状态                | 原地指示     | 持续过程，绑定于页面          |
 | 清单下载进度                | 原地指示     | 时长不确定，需与位置绑定      |
-| 三源查找进展                | 原地指示     | 同上                          |
+| 各源查找进展                | 原地指示     | 同上                          |
 | 发现新版本                  | 顶部横幅     | 不紧急，不应拦路              |
 
 原地指示与顶部横幅是使用频次最高的两类。下载进度若用 Toast，用户切换页面后即
@@ -1206,7 +1205,7 @@ const routes = [
 
 | 状态 | 条件                   | 呈现                           |
 | :--- | :--------------------- | :----------------------------- |
-| A    | 未入库                 | 详情 + 三源查找进展 + 入库按钮 |
+| A    | 未入库                 | 详情 + 各源查找进展 + 入库按钮 |
 | B    | 已入库且有留存清单     | DLC 勾选列表，勾选即生效       |
 | C    | 已入库但留存缺失或损坏 | 仅提供重新获取与彻底卸载       |
 
@@ -1296,7 +1295,7 @@ async function onToggle(dlc: DLCInfo) {
 
 ```go
 runtime.EventsEmit(ctx, "download:progress", map[string]any{
-    "appID": appID, "source": "ManifestHub", "stage": "downloading",
+    "appID": appID, "source": "MAU", "stage": "downloading",
 })
 ```
 
