@@ -882,7 +882,7 @@ func (a *App) GetGameDetail(appID string) (*GameDetail, error) {
 //   - []string: 收录该 AppID 的源名称，未收录时为空切片
 //   - error:    AppID 格式非法时返回
 //
-// 返回空切片意味着三源均未收录，此时界面应就近引导用户改用本地导入，
+// 返回空切片意味着各源均未收录，此时界面应就近引导用户改用本地导入，
 // 而非只显示一句「未找到」把人堵在死路上。
 func (a *App) LookupRepos(appID string) ([]string, error) {
 	names, err := a.repo.Lookup(appID)

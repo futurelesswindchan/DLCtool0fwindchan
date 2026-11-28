@@ -37,10 +37,10 @@
 ### 线 B：manifest 准入与源退役（`feat/manifest-gate`）
 
 - [x] B1 `docs(decisions): 在线源以带 manifest 为准入门槛`
-- [ ] B2 `feat(config): 退役不带 manifest 的 ManifestHub 源`
-- [ ] B3 `feat(repo): 在线清单包不含 manifest 时判为不可用`
-- [ ] B4 `feat(import): 本地导入不含 manifest 时提示`
-- [ ] B5 `docs: 同步源列表与 manifest 准入说明`
+- [x] B2 `feat(config): 退役不带 manifest 的 ManifestHub 源`（`8f39c80`，`go test ./...` 通过）
+- [ ] B3 `feat(repo): 在线清单包不含 manifest 时判为不可用`（`645d58e` 已实现在线准入、Lua 与 MAU 文件过滤及错误分类，`go test ./...` 通过。独立 DLC 分支的 manifest 文件留存仍待处理。）
+- [x] B4 `feat(import): 本地导入不含 manifest 时提示`（`80e9454`，`go test ./...` 通过，实机验收 B-5、B-6 通过）
+- [x] B5 `docs: 同步源列表与 manifest 准入说明`
 
 ### 线 C：manifest 写入 depotcache（`feat/depotcache`）
 

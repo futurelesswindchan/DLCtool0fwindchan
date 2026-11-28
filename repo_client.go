@@ -438,7 +438,7 @@ func (r *RepoClient) Fetch(appID string, sourceName string) (string, string, err
 		// 不做这一步的话，未收录的源会把四级镜像链完整走一遍才放弃：
 		// 每个镜像都如实返回 404，而 404 与「代理故障」在下载逻辑里
 		// 无法区分，只能继续重试。实测一个未收录的源要白耗约 20 秒。
-		// 检测本身三源并发，代价不到 3 秒。
+		// 检测本身各源并发，代价不到 3 秒。
 		candidates = r.narrowToHits(candidates, appID)
 	}
 
