@@ -11,7 +11,7 @@ import (
 // 且主游戏识别不受「主游戏 addappid 无 key」影响。
 func TestParseLuaFile_TwoArgSetManifestid(t *testing.T) {
 	// 这段 lua 来自 SSMGAlt/ManifestHub2 的 ARK(2399830) 实测输出。
-	// 特征：setManifestid 只有两个参数，无 fileSize。
+	// 该快照源已退役，本地导入的旧包仍可能只有两个参数，缺少 fileSize。
 	const luaContent = `addappid(2399830)
 setManifestid(228989,"550968249685141759")
 setManifestid(228990,"1829726630299308803")

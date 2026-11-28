@@ -281,6 +281,7 @@ func (c *DataCollector) BuildGamePackage(meta *CommentMetadata, nameMap map[stri
 			// 不采用「第一个带 key 的调用」作为判据：GitHub 快照源
 			// （SSMGAlt/ManifestHub2 等）的主游戏写作 addappid(2399830)
 			// 而不带密钥，该判据会把紧随其后的 Depot 误判为主游戏。
+			// 快照源已退役，本地导入的旧包仍需兼容这种写法。
 			//
 			// 带 key 时密钥必须一并保留：OST 解密主 App 内容依赖它，
 			// 早期版本只取 AppID 而丢弃 Key，导致已安装本体的游戏在

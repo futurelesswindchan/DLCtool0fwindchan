@@ -24,7 +24,7 @@ import (
 
 // RepoSource 表示一个在线清单仓库源。
 //
-// 三个内置源互为备份，任一收录目标 AppID 即可完成入库，
+// 各内置源互为备份，任一收录目标 AppID 即可完成入库，
 // 因此「多源」在本工具中是可用性冗余而非内容互补。
 //
 // 字段说明：
@@ -264,7 +264,30 @@ func (cm *ConfigManager) normalize(cfg *AppConfig) {
 		cfg.RepoSources = defaultRepoSources()
 		return
 	}
-	cfg.RepoSources = mergeNewBuiltinSources(cfg.RepoSources)
+	kept, dropped := dropRetiredSources(cfg.RepoSources)
+	for _, name := range dropped {
+		cm.logf("已退役的清单源已从配置中移除: %s（%s）", name, retiredSourceNames[name])
+	}
+	cfg.RepoSources = mergeNewBuiltinSources(kept)
+}
+
+// retiredSourceNames 保留旧配置使用过的名称。恢复供应的源须使用新名称。
+var retiredSourceNames = map[string]string{
+	"ManifestHub 快照": "不含 manifest",
+	"ManifestHub":    "不含 manifest，仓库已清空",
+}
+
+// dropRetiredSources 按配置顺序返回保留条目与退役名称，输入切片可继续使用。
+func dropRetiredSources(existing []RepoSource) (kept []RepoSource, dropped []string) {
+	kept = make([]RepoSource, 0, len(existing))
+	for _, src := range existing {
+		if _, retired := retiredSourceNames[src.Name]; retired {
+			dropped = append(dropped, src.Name)
+			continue
+		}
+		kept = append(kept, src)
+	}
+	return kept, dropped
 }
 
 // mergeNewBuiltinSources 把已有配置中缺失的内置源补进列表末尾。
