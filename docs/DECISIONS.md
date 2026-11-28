@@ -148,3 +148,25 @@ README 的铁律表述在 depotcache 功能发布时同步修改。功能上线�
   现在是 GitHub 报出新版时蓝奏云**可能还没**同步。改注释和「关于」页文案，引导用户到 GitHub 下载，不改代码。
 
 ---
+
+## 2026-11-27：在线源以「带 manifest」为准入门槛
+
+### 背景
+
+11-22 决定由本工具把 `.manifest` 写入 depotcache（上游请求码服务失效）。清单入库成功后，若缺少所需 manifest，用户仍可能在下载内容时遇到失败。
+
+| 内置源 | 带 manifest | 处理 |
+| :-- | :-- | :-- |
+| Hubcap（M 站） | 是 | 保留 |
+| MAU、MAU 镜像、三个 MAU fork | 是 | 保留 |
+| ManifestHub 快照（`SSMGAlt/ManifestHub2`） | 否，仅 `.lua` | 退役 |
+| ManifestHub（`SteamAutoCracks/ManifestHub`） | 否，且已清空、默认停用 | 退役 |
+
+### 结论
+
+- **源级**：从内置列表移除两个退役源。老用户加载配置时，按退役名单清理对应条目。`mergeNewBuiltinSources` 继续只增不改。v2 没有自定义源入口。
+- **包级**：在线包里没有有效 `.manifest` 时，该源对当前游戏显示为「不适用」，不能参与最佳源推荐，也不能从它入库。仅缺部分 Depot 的 manifest 时允许入库，因为其余内容仍可能可用。
+- **本地导入**：用户提供的 zip 照常入库。缺少有效 manifest 时，在成功提示中说明「不含 manifest，下载内容时可能失败」。用户可能已另行放置所需文件。
+- **兼容性**：保留 Lua 解析器，供 Hubcap 和本地导入继续使用。
+
+---

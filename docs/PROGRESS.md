@@ -12,7 +12,7 @@
 
 | 版本 | 内容 | 状态 |
 | :-- | :-- | :-- |
-| `v2.1.0-rc.1` | 线 A 合入后的第一个 tag，验证发布流水线 | 待打 |
+| `v2.1.0-rc.1` | 线 A 合入后的第一个 tag，验证发布流水线 | 已发布，A-6 通过（2026-11-28） |
 | `v2.1.0` | 线 A + B + C，加上 `main` 上已有但未发布的改动（Bug #1 / #2、依赖安全升级） | 待发布 |
 | `v2.1.x` | 只放 2.1.0 的缺陷修复，按需发布 | 预留 |
 | `v2.2.0` | 下文的体验优化，量大时拆成 2.2.0、2.3.0 分批发 | 顺延 |
@@ -32,11 +32,11 @@
 - [x] A7 `ci: 新增 tag 触发的发布工作流`（`1ba1d7b`）
 - [x] A8 `docs: 发布流程改为 GitHub 先行`（`a5ab0b9`）
 - [x] `docs: 重整 PROGRESS`（本文件的这次改版）
-- [ ] 合入 `main`，打 `v2.1.0-rc.1` 并完成发布验收
+- [x] 合入 `main`（`097de8c`），发布 `v2.1.0-rc.1`。本地 SHA256 与发布清单一致，构建来源证明通过，关于页与诊断包均显示 `2.1.0-rc.1 (097de8c)`。资源管理器显示产品版本 `2.1.0`；PowerShell 读取 VersionInfo 字符串为空，按已知非阻塞项保留发布流程中的 warning。
 
 ### 线 B：manifest 准入与源退役（`feat/manifest-gate`）
 
-- [ ] B1 `docs(decisions): 在线源以带 manifest 为准入门槛`
+- [x] B1 `docs(decisions): 在线源以带 manifest 为准入门槛`
 - [ ] B2 `feat(config): 退役不带 manifest 的 ManifestHub 源`
 - [ ] B3 `feat(repo): 在线清单包不含 manifest 时判为不可用`
 - [ ] B4 `feat(import): 本地导入不含 manifest 时提示`
