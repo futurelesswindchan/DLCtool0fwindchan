@@ -532,17 +532,39 @@ func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationRe
 	// 部署成功仍需检查冲突：外部清单可能携带过期或错误的密钥，而注入器
 	// 对同一 AppID 的重复声明取其一且不输出任何警告。一旦落盘便不可观测，
 	// 症状表现为「一切正常，直到下载时解密失败」，故此处是唯一的告知时机。
-	if external := a.externalDeclarations(gp.MainAppID); len(external) > 0 {
+	external := a.externalDeclarations(gp.MainAppID)
+	if len(external) > 0 {
 		a.logger.Warn("AppID %s 另被 %d 个外部清单声明: %s",
 			gp.MainAppID, len(external), strings.Join(external, ", "))
-		return success(fmt.Sprintf(
-			"已入库 %d 个 DLC。注意：另有 %d 个清单文件也声明了这个游戏（%s），"+
-				"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件",
-			len(selectedAppIDs), len(external), strings.Join(external, "、")))
 	}
 
-	return success(fmt.Sprintf(
-		"已入库 %d 个 DLC，Steam 库将在几秒内自动刷新", len(selectedAppIDs)))
+	// 只有本地导入会走到这里还没有 manifest：在线包已在 DownloadFromRepo 拦下。
+	// 用户可能另有渠道放置 manifest，故只提示，不拦截。
+	noManifest := gp.Source == SourceLocalImport && len(gp.ManifestFiles) == 0
+	if noManifest {
+		a.logger.Warn("本地导入的 AppID %s 清单包不含有效 manifest，Steam 下载内容时可能失败", gp.MainAppID)
+	}
+
+	return success(installSuccessMessage(len(selectedAppIDs), external, noManifest))
+}
+
+// installSuccessMessage 组合部署成功后的提示：一条主消息加若干附加提示，用句号连接。
+//
+// 各提示互不覆盖：外部声明冲突与缺少 manifest 可能同时成立，用户需要同时看到。
+func installSuccessMessage(selected int, external []string, noManifest bool) string {
+	var parts []string
+	if len(external) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"已入库 %d 个 DLC。注意：另有 %d 个清单文件也声明了这个游戏（%s），"+
+				"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件",
+			selected, len(external), strings.Join(external, "、")))
+	} else {
+		parts = append(parts, fmt.Sprintf("已入库 %d 个 DLC，Steam 库将在几秒内自动刷新", selected))
+	}
+	if noManifest {
+		parts = append(parts, "注意：这个清单包不含 manifest 文件，Steam 下载游戏内容时可能失败")
+	}
+	return strings.Join(parts, "。")
 }
 
 // RemoveDLCs 移除指定游戏的清单脚本与历史记录。

@@ -63,3 +63,30 @@ func TestManifestGateMAUFiles(t *testing.T) {
 		t.Fatalf("manifest 列表为 %v，索引为 %v", src.files, src.manifests)
 	}
 }
+
+func TestInstallSuccessMessage(t *testing.T) {
+	const (
+		plain    = "已入库 2 个 DLC，Steam 库将在几秒内自动刷新"
+		conflict = "已入库 2 个 DLC。注意：另有 1 个清单文件也声明了这个游戏（other.lua），" +
+			"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件"
+		warning = "。注意：这个清单包不含 manifest 文件，Steam 下载游戏内容时可能失败"
+	)
+	cases := []struct {
+		name       string
+		external   []string
+		noManifest bool
+		want       string
+	}{
+		{"无附加提示", nil, false, plain},
+		{"仅外部声明", []string{"other.lua"}, false, conflict},
+		{"仅缺 manifest", nil, true, plain + warning},
+		{"两者同时出现", []string{"other.lua"}, true, conflict + warning},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := installSuccessMessage(2, c.external, c.noManifest); got != c.want {
+				t.Errorf("提示为 %q，期望 %q", got, c.want)
+			}
+		})
+	}
+}
