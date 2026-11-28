@@ -41,6 +41,7 @@
 - [x] B3 `feat(repo): 在线清单包不含 manifest 时判为不可用`（`645d58e` 实现在线准入、Lua 与 MAU 文件过滤及错误分类；`04` §3.4 独立 DLC 分支的 manifest 留存因 `645d58e` 已推送，补为单独提交 `feat(repo): 留存独立 Depot DLC 分支的 manifest`。`go test ./...` 通过）
 - [x] B4 `feat(import): 本地导入不含 manifest 时提示`（`80e9454`，`go test ./...` 通过，实机验收 B-5、B-6 通过）
 - [x] B5 `docs: 同步源列表与 manifest 准入说明`
+- [x] 合入 `main`（`992d644`，2026-11-28）。B-1～B-3、B-5、B-6 实机通过；B-4 未找到无 manifest 样本，跳过，由单测覆盖。A-7 校验拦截通过。
 
 ### 线 C：manifest 写入 depotcache（`feat/depotcache`）
 
