@@ -127,9 +127,31 @@ cd ..
 # 🔮 启动实时开发模式 (支持前端增量热更与后端重载哦！)
 wails dev
 
-# 🔨 编译发布，在 build/bin/ 中召唤最终免安装 EXE
+# 🔨 本地编译，在 build/bin/ 中召唤免安装 EXE
 wails build -clean
 ```
+
+> 本地编译出的 EXE 在「关于」页显示版本号 `dev`，只用于自测。
+> 正式版只从 [GitHub Release](https://github.com/futurelesswindchan/DLCtool0fwindchan/releases) 获取，
+> 由推送 tag 触发 GitHub Actions 自动构建，附 SHA256 与构建来源证明。
+
+### 校验下载的文件
+
+Release 里的 EXE 由 GitHub Actions 根据对应 tag 的源码自动构建，构建日志可以在仓库的 Actions 页面查看。
+
+1. 核对 SHA256，与附件 `SHA256SUMS.txt` 中的值一致即可：
+
+   ```powershell
+   Get-FileHash .\kazeusa-*.exe -Algorithm SHA256
+   ```
+
+2. 验证构建来源（需要安装 [GitHub CLI](https://cli.github.com/)）：
+
+   ```powershell
+   gh attestation verify .\kazeusa-*.exe -R futurelesswindchan/DLCtool0fwindchan
+   ```
+
+蓝奏云上的镜像与 GitHub Release 是同一个文件，哈希相同。
 
 ---
 

@@ -664,6 +664,10 @@ MAU 路径下只能取 manifest 文件自身大小，两者差几个数量级。
 
 版本源以 GitHub Release 为准，蓝奏云为便利渠道但无可查询接口，不作判定依据。
 
+发布由推送 tag 触发 GitHub Actions（`.github/workflows/release.yml`）构建，Release 附 SHA256
+与构建来源证明（artifact attestation）。蓝奏云上是维护者从 Release 下载后原样上传的同一文件，
+因此 GitHub 先于蓝奏云就绪：这里报出新版本时，蓝奏云镜像可能还没同步。
+
 分两级执行，API 配额仅在确有更新时消耗：
 
 | 阶段         | 手段                                                                        |
@@ -683,7 +687,16 @@ MAU 路径下只能取 manifest 文件自身大小，两者差几个数量级。
 go build -ldflags "-X main.appVersion=2.0.1"
 ```
 
-带后缀的预发布版本不计为更新，除非用户当前亦为预发布版。
+正式版的注入由 `.github/workflows/release.yml` 完成（版本号、提交哈希、构建时刻、dirty）。
+本地 `wails build` / `wails dev` 不注入，版本号为 `dev`，不参与更新比对。
+
+预发布版本的现状与已知限制：
+
+- `releases/latest` 只返回最新的正式版，不含 Pre-release，所以正式版用户不会被提示升级到 rc。
+- `compareVersions` 按 `.` 分段、每段只取前导数字，不理解 `-rc.N` 后缀。
+  `2.1.0-rc.1` 被拆成 `2`、`1`、`0-rc`、`1` 四段，比较结果是**大于** `2.1.0`。
+  因此 rc 用户**不会**收到同版本号正式版的更新提示，只有下一个更高的正式版（如 `2.1.1`、`2.2.0`）才会提示。
+  需要时由维护者人工通知 rc 测试者。如要修正，应换用完整的 semver 比较，不在现有逻辑上打补丁。
 
 ### 5.8 前端 API（暴露给 wailsjs）
 

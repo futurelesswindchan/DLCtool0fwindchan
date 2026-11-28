@@ -47,7 +47,7 @@ func TestBuildInfoLabel(t *testing.T) {
 			want:    "2.0.0-rc.1 (d0e73d4) [已修改]",
 		},
 		{
-			// 直接 go build 而未走发布脚本的情形。此时不应拼出
+			// 直接 go build 而未走发布工作流的情形。此时不应拼出
 			// "dev (unknown)" 这种既无信息又占位置的串。
 			name:    "未注入任何信息",
 			version: "dev",
@@ -81,7 +81,7 @@ func TestBuildInfoLabel(t *testing.T) {
 
 // TestBuildInfoDirtyParsing 验证 dirty 仅在注入值为 "true" 时成立。
 //
-// 这一条容易写错成「非空即为真」，而发布脚本在工作树干净时注入的是
+// 这一条容易写错成「非空即为真」，而发布工作流在工作树干净时注入的是
 // 字符串 "false"——按非空判断会把每个正常包都标成已修改，进而使这个
 // 警告彻底失去意义（用户看惯了就不再当回事）。
 func TestBuildInfoDirtyParsing(t *testing.T) {
