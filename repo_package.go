@@ -230,6 +230,14 @@ func fallbackMainKey(depots []DepotInfo, keys map[string]string, order []int64) 
 	return ""
 }
 
+// depotCredentials 是从 DLC 分支中取出的单个 depot 的凭据。
+type depotCredentials struct {
+	key          string // 解密密钥
+	manifestID   string // manifest ID，分支内没有有效 manifest 时为空
+	manifestPath string // manifest 文件的完整路径，没有有效 manifest 时为空
+	size         int64  // manifest 文件体积
+}
+
 // readDepotCredentials 从已解压的 DLC 分支目录中取出指定 depot 的凭据。
 //
 // 用于补齐带独立 Depot 的 DLC——这类 DLC 的 AppID 与其 DepotID 相同，
@@ -240,14 +248,16 @@ func fallbackMainKey(depots []DepotInfo, keys map[string]string, order []int64) 
 //   - appID: 目标 DLC 的 AppID，同时也是其 DepotID
 //
 // 返回值：
-//   - string: 解密密钥
-//   - string: manifest ID
-//   - int64:  manifest 文件体积
-//   - error:  目录中不含该 depot 的密钥时返回
-func readDepotCredentials(dir string, appID string) (string, string, int64, error) {
+//   - depotCredentials: 取到的凭据。manifestPath 指向 dir 内的文件，
+//     调用方若要在删除 dir 后继续使用，需先用 retainManifestFile 移出
+//   - error: 目录中不含该 depot 的密钥时返回
+//
+// NOTE: 「有效 manifest」的判定与 collectMAUSources 一致：文件名匹配
+// manifestNamePattern、是普通文件且非空。0 字节的文件不算，否则 lua 里会写出
+// 一个 depotcache 中永远不会有对应文件的 manifest ID。
+func readDepotCredentials(dir string, appID string) (depotCredentials, error) {
 	keys := map[string]string{}
-	manifestID := ""
-	var size int64
+	var cred depotCredentials
 
 	walkErr := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() {
@@ -258,22 +268,102 @@ func readDepotCredentials(dir string, appID string) (string, string, int64, erro
 			mergeVDFKeys(path, keys)
 		case manifestFileExt:
 			m := manifestNamePattern.FindStringSubmatch(info.Name())
-			if m != nil && m[1] == appID {
-				manifestID = m[2]
-				size = info.Size()
+			if m != nil && m[1] == appID && info.Mode().IsRegular() && info.Size() > 0 {
+				cred.manifestID = m[2]
+				cred.manifestPath = path
+				cred.size = info.Size()
 			}
 		}
 		return nil
 	})
 	if walkErr != nil {
-		return "", "", 0, fmt.Errorf("遍历 DLC 分支目录失败: %w", walkErr)
+		return depotCredentials{}, fmt.Errorf("遍历 DLC 分支目录失败: %w", walkErr)
 	}
 
-	key := keys[appID]
-	if key == "" {
-		return "", "", 0, fmt.Errorf("DLC %s 的分支中未找到解密密钥", appID)
+	cred.key = keys[appID]
+	if cred.key == "" {
+		return depotCredentials{}, fmt.Errorf("DLC %s 的分支中未找到解密密钥", appID)
 	}
-	return key, manifestID, size, nil
+	return cred, nil
+}
+
+// retainManifestFile 把 manifest 移到一个新建的临时目录，使其在原目录被删除后仍然可用。
+//
+// 用于 DLC 分支：分支的解压目录在取完凭据后立即删除，但其中的 manifest
+// 要随主包一起交给部署流程写入 depotcache。新目录带 TempDirPrefix 前缀，
+// 与主包的解压目录一样，由 cleanStaleTempDirs 在 24 小时后回收。
+//
+// 参数：
+//   - src: manifest 文件的完整路径
+//
+// 返回值：
+//   - string: 移动后的完整路径，文件名不变
+//   - error:  新建目录或移动失败时返回，此时不留下空目录
+//
+// NOTE: 用 os.Rename 而非复制：源与目标都在系统临时目录下，同卷移动不必
+// 把可能十几 MB 的 manifest 再读写一遍。
+func retainManifestFile(src string) (string, error) {
+	dir, err := os.MkdirTemp("", TempDirPrefix)
+	if err != nil {
+		return "", fmt.Errorf("创建临时目录失败: %w", err)
+	}
+	dst := filepath.Join(dir, filepath.Base(src))
+	if err := os.Rename(src, dst); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", fmt.Errorf("留存 manifest 失败: %w", err)
+	}
+	return dst, nil
+}
+
+// dlcCredential 是一个 DLC 的补齐结果，appID 为空表示补齐失败。
+type dlcCredential struct {
+	appID string
+	cred  depotCredentials
+}
+
+// applyDLCCredentials 把独立 Depot DLC 的补齐结果写回清单包。
+//
+// 参数：
+//   - gp:      待更新的清单包，DLCs 与 ManifestFiles 会被就地修改
+//   - results: 补齐结果，按 appIDs 的原始顺序排列，保证 ManifestFiles 的顺序稳定
+//
+// 返回值：
+//   - int: 补齐了密钥的 DLC 数
+//   - int: 追加到 ManifestFiles 的 manifest 数
+//
+// 同名 manifest 只保留一份：主包里已有同名文件时（DLC 缺的只是密钥）不重复追加。
+// 线 C 写 depotcache 时也会按文件名去重，这里先去重是为了让 ManifestFiles
+// 的数量与实际文件一致，日志与界面上的计数不虚高。
+func applyDLCCredentials(gp *GamePackage, results []dlcCredential) (filled int, added int) {
+	known := make(map[string]bool, len(gp.ManifestFiles))
+	for _, p := range gp.ManifestFiles {
+		known[filepath.Base(p)] = true
+	}
+
+	for _, res := range results {
+		if res.appID == "" || res.cred.key == "" {
+			continue
+		}
+		for i := range gp.DLCs {
+			if gp.DLCs[i].AppID != res.appID {
+				continue
+			}
+			gp.DLCs[i].HasKey = true
+			gp.DLCs[i].DecryptionKey = res.cred.key
+			if res.cred.manifestID != "" {
+				gp.DLCs[i].ManifestID = res.cred.manifestID
+				gp.DLCs[i].FileSize = res.cred.size
+			}
+			if p := res.cred.manifestPath; p != "" && !known[filepath.Base(p)] {
+				known[filepath.Base(p)] = true
+				gp.ManifestFiles = append(gp.ManifestFiles, p)
+				added++
+			}
+			filled++
+			break
+		}
+	}
+	return filled, added
 }
 
 // ============================================================

@@ -623,6 +623,8 @@ MAU 形态的 `config.json` 实测样本：
 **MAU 的密钥分散于各自分支**：主游戏分支的 `Key.vdf` 只含主 Depot 一个密钥，
 `packagedlcs` 中各 DLC 的密钥在以其 AppID 命名的独立分支内。故解析主包后需对
 缺密钥者各拉一次分支补齐，并发限 4 路。补齐失败则该 DLC 退化为单行注册。
+分支里的 `.manifest` 会移到独立的临时目录并追加到 `ManifestFiles`（与主包一样 24 小时后回收），
+否则 lua 写了该 DLC 的 `setManifestid`，depotcache 里却没有对应文件，DLC 照样无法下载。
 
 MAU 形态的 `FileSize` 语义与 Lua 路径不同：Lua 中该值为 depot 内容总大小，
 MAU 路径下只能取 manifest 文件自身大小，两者差几个数量级。OST 不依赖它校验，

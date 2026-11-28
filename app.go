@@ -1012,17 +1012,13 @@ func (a *App) processMAUZip(zipPath string) (*GamePackage, error) {
 //
 // 单个 DLC 补齐失败不中断整体：该 DLC 退化为单行注册，其余仍然可用。
 // 这比让整个游戏因为一个 DLC 装不上而完全失败要好。
+//
+// DLC 分支里的 manifest 会被追加到 gp.ManifestFiles：lua 里写了这个 DLC 的
+// setManifestid，depotcache 里就必须有对应的文件，否则该 DLC 照样下载失败。
 func (a *App) enrichPackageDLCs(gp *GamePackage, appIDs []string) {
 	const maxConcurrent = 4
 
-	type result struct {
-		appID      string
-		key        string
-		manifestID string
-		size       int64
-	}
-
-	results := make([]result, len(appIDs))
+	results := make([]dlcCredential, len(appIDs))
 	sem := make(chan struct{}, maxConcurrent)
 	var wg sync.WaitGroup
 
@@ -1033,66 +1029,63 @@ func (a *App) enrichPackageDLCs(gp *GamePackage, appIDs []string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			key, manifestID, size, err := a.fetchDLCDepot(id)
+			cred, err := a.fetchDLCDepot(id)
 			if err != nil {
 				a.logger.Warn("补齐 DLC %s 的密钥失败，将退化为单行注册: %v", id, err)
 				return
 			}
-			results[idx] = result{appID: id, key: key, manifestID: manifestID, size: size}
+			results[idx] = dlcCredential{appID: id, cred: cred}
 		}(i, appID)
 	}
 	wg.Wait()
 
-	filled := 0
-	for _, res := range results {
-		if res.appID == "" || res.key == "" {
-			continue
-		}
-		for i := range gp.DLCs {
-			if gp.DLCs[i].AppID != res.appID {
-				continue
-			}
-			gp.DLCs[i].HasKey = true
-			gp.DLCs[i].DecryptionKey = res.key
-			if res.manifestID != "" {
-				gp.DLCs[i].ManifestID = res.manifestID
-				gp.DLCs[i].FileSize = res.size
-			}
-			filled++
-			break
-		}
-	}
-
-	a.logger.Info("独立 Depot 的 DLC 补齐完成：%d/%d 项", filled, len(appIDs))
+	filled, added := applyDLCCredentials(gp, results)
+	a.logger.Info("独立 Depot 的 DLC 补齐完成：%d/%d 项，追加 manifest %d 个", filled, len(appIDs), added)
 }
 
-// fetchDLCDepot 拉取单个 DLC 自己的分支，取出其密钥与 manifest ID。
+// fetchDLCDepot 拉取单个 DLC 自己的分支，取出其密钥、manifest ID 与 manifest 文件。
 //
 // 返回值：
-//   - string: 解密密钥
-//   - string: manifest ID
-//   - int64:  manifest 文件体积
-//   - error:  未收录或解析失败时返回
-func (a *App) fetchDLCDepot(appID string) (string, string, int64, error) {
+//   - depotCredentials: 取到的凭据。manifestPath 已移到独立的临时目录，
+//     与主包的解压目录一样由 cleanStaleTempDirs 在 24 小时后回收
+//   - error: 未收录或解析失败时返回
+//
+// manifest 留存失败只记 Warn，密钥照常返回：DLC 仍能注册，只是下载内容时
+// 可能因 depotcache 里缺文件而失败，与留存之前的行为相同。
+func (a *App) fetchDLCDepot(appID string) (depotCredentials, error) {
 	// 忽略返回的源名：此处只为补齐单个 DLC 的密钥，来源已由主包记录。
 	zipPath, _, err := a.repo.Fetch(appID, "")
 	if err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
 	defer func() { _ = os.RemoveAll(filepath.Dir(zipPath)) }()
 
 	tempDir, err := os.MkdirTemp("", TempDirPrefix)
 	if err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
-	// DLC 分支的产物只为取两个值，用完即删——不像主包那样需要保留
-	// manifest 文件路径供前端展示。
+	// 分支的解压目录用完即删，里面只有 manifest 需要留下，
+	// 已在下面单独移出。
 	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	if _, err := unzipMAUPackage(zipPath, tempDir); err != nil {
-		return "", "", 0, err
+		return depotCredentials{}, err
 	}
-	return readDepotCredentials(tempDir, appID)
+	cred, err := readDepotCredentials(tempDir, appID)
+	if err != nil {
+		return depotCredentials{}, err
+	}
+
+	if cred.manifestPath != "" {
+		kept, err := retainManifestFile(cred.manifestPath)
+		if err != nil {
+			a.logger.Warn("DLC %s 的 manifest 留存失败，该 DLC 下载时可能失败: %v", appID, err)
+			cred.manifestPath = ""
+		} else {
+			cred.manifestPath = kept
+		}
+	}
+	return cred, nil
 }
 
 // fillNamesFromStore 用商店元数据回填 GamePackage 中缺失的名称。

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,104 @@ func TestInstallSuccessMessage(t *testing.T) {
 				t.Errorf("提示为 %q，期望 %q", got, c.want)
 			}
 		})
+	}
+}
+
+// TestDLCBranchManifestRetained 模拟 fetchDLCDepot 的本地部分：
+// 从假的 DLC 分支目录取凭据，删除分支目录后 manifest 仍然可用，并被追加到清单包。
+func TestDLCBranchManifestRetained(t *testing.T) {
+	// 把系统临时目录指到测试目录，retainManifestFile 新建的目录随测试一起清理。
+	tmpRoot := t.TempDir()
+	t.Setenv("TMP", tmpRoot)
+	t.Setenv("TEMP", tmpRoot)
+
+	branch := t.TempDir()
+	files := map[string]string{
+		"Key.vdf":              `"1792750" { "DecryptionKey" "abcdef01" }`,
+		"1792750_111.manifest": "dlc-manifest",
+		"1792751_222.manifest": "other-depot",
+		"1792750_333.manifest": "", // 0 字节，不算有效 manifest
+		"1792750_bad.manifest": "invalid-name",
+		"config.json":          `{"appId":1792750}`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(branch, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cred, err := readDepotCredentials(branch, "1792750")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cred.key != "abcdef01" || cred.manifestID != "111" ||
+		cred.manifestPath != filepath.Join(branch, "1792750_111.manifest") {
+		t.Fatalf("凭据为 %+v", cred)
+	}
+
+	kept, err := retainManifestFile(cred.manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(kept) != "1792750_111.manifest" ||
+		!strings.HasPrefix(filepath.Base(filepath.Dir(kept)), TempDirPrefix) {
+		t.Fatalf("留存路径为 %s", kept)
+	}
+	// 分支目录随 fetchDLCDepot 的 defer 删除，留存的文件不受影响。
+	if err := os.RemoveAll(branch); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(kept); err != nil || string(data) != "dlc-manifest" {
+		t.Fatalf("留存文件内容为 %q，错误为 %v", data, err)
+	}
+
+	cred.manifestPath = kept
+	gp := &GamePackage{
+		ManifestFiles: []string{filepath.Join(tmpRoot, "main", "1364781_999.manifest")},
+		DLCs:          []DLCInfo{{AppID: "1792750"}, {AppID: "1792751"}},
+	}
+	filled, added := applyDLCCredentials(gp, []dlcCredential{{appID: "1792750", cred: cred}, {}})
+	if filled != 1 || added != 1 {
+		t.Fatalf("补齐 %d 项，追加 %d 个", filled, added)
+	}
+	if !slices.Equal(gp.ManifestFiles, []string{filepath.Join(tmpRoot, "main", "1364781_999.manifest"), kept}) {
+		t.Fatalf("manifest 列表为 %v", gp.ManifestFiles)
+	}
+	if d := gp.DLCs[0]; !d.HasKey || d.DecryptionKey != "abcdef01" || d.ManifestID != "111" {
+		t.Fatalf("DLC 为 %+v", d)
+	}
+	if gp.DLCs[1].HasKey {
+		t.Fatal("补齐失败的 DLC 不应被标为有密钥")
+	}
+}
+
+// TestDLCBranchWithoutManifest 验证分支里只有密钥时照常补齐，不追加 manifest。
+func TestDLCBranchWithoutManifest(t *testing.T) {
+	branch := t.TempDir()
+	if err := os.WriteFile(filepath.Join(branch, "Key.vdf"),
+		[]byte(`"1792750" { "DecryptionKey" "abcdef01" }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cred, err := readDepotCredentials(branch, "1792750")
+	if err != nil || cred.manifestPath != "" || cred.manifestID != "" {
+		t.Fatalf("凭据为 %+v，错误为 %v", cred, err)
+	}
+
+	gp := &GamePackage{ManifestFiles: []string{}, DLCs: []DLCInfo{{AppID: "1792750"}}}
+	filled, added := applyDLCCredentials(gp, []dlcCredential{{appID: "1792750", cred: cred}})
+	if filled != 1 || added != 0 || len(gp.ManifestFiles) != 0 {
+		t.Fatalf("补齐 %d 项，追加 %d 个，列表为 %v", filled, added, gp.ManifestFiles)
+	}
+}
+
+// TestApplyDLCCredentialsDedup 验证主包里已有同名 manifest 时不重复追加。
+func TestApplyDLCCredentialsDedup(t *testing.T) {
+	gp := &GamePackage{
+		ManifestFiles: []string{filepath.Join("a", "1792750_111.manifest")},
+		DLCs:          []DLCInfo{{AppID: "1792750"}},
+	}
+	cred := depotCredentials{key: "k", manifestID: "111", manifestPath: filepath.Join("b", "1792750_111.manifest")}
+	if _, added := applyDLCCredentials(gp, []dlcCredential{{appID: "1792750", cred: cred}}); added != 0 || len(gp.ManifestFiles) != 1 {
+		t.Fatalf("追加 %d 个，列表为 %v", added, gp.ManifestFiles)
 	}
 }
