@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Wails 的 Windows 构建与部分 Go 代码（注册表、路径）依赖 Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Wails CLI 的版本取自 go.mod，避免 CLI 与运行时库版本不一致
+      - name: Install Wails CLI
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $v = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
+          Write-Output "Wails $v"
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$v"
+
+      # 必须在 Go 检查之前：main.go 的 go:embed 需要 frontend/dist 存在
+      - name: Frontend verify and build
+        working-directory: frontend
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run verify
+
+      - name: gofmt
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bad = gofmt -l (git ls-files '*.go')
+          if ($bad) {
+            Write-Output "::error::Files need gofmt:"
+            $bad
+            exit 1
+          }
+
+      - name: go vet and test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go vet ./...
+          go test ./...
+
+      # -s 跳过前端：上面已经构建过
+      - name: Wails build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wails build -s -clean -trimpath
+
+      # wails build 会重新生成 frontend/wailsjs 绑定。这里有变化说明 Go 侧改了导出方法或结构体，但没有提交新的绑定
+      - name: Tracked files unchanged
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dirty = git status --porcelain
+          if ($dirty) {
+            Write-Output "::error::Build changed tracked files. Regenerate and commit frontend/wailsjs."
+            $dirty
+            git --no-pager diff
+            exit 1
+          }

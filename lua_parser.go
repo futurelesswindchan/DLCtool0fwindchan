@@ -128,8 +128,8 @@ func parseCommentHeader(content string) *CommentMetadata {
 // buildDLCNameMap 从 Lua 文件注释中建立 AppID → DLC 名称的映射表。
 //
 // M 站生成的 Lua 文件中，DLC 名称出现在两种位置：
-//   1. 独立注释行：-- Monster Hunter Stories 3 ... (AppID: 3581270)
-//   2. 行尾注释：  addappid(3581270) -- DLC Name
+//  1. 独立注释行：-- Monster Hunter Stories 3 ... (AppID: 3581270)
+//  2. 行尾注释：  addappid(3581270) -- DLC Name
 //
 // 本函数同时匹配这两种格式，优先使用格式 1（更完整），
 // 格式 2 作为兜底补充（适用于 DLCS WITHOUT DEDICATED DEPOTS 区域）。
@@ -361,12 +361,12 @@ func (c *DataCollector) BuildGamePackage(meta *CommentMetadata, nameMap map[stri
 // parseLuaFile 使用 Lua VM 解析 M 站格式的 Lua 文件。
 //
 // 完整流程：
-//   1. 读取文件内容
-//   2. 从注释头提取元信息（游戏名称等）
-//   3. 从注释中建立 DLC 名称映射表
-//   4. 创建 Lua VM，注册 addappid/setManifestid 回调
-//   5. 执行 Lua 脚本，回调自动收集数据
-//   6. 将收集到的数据组装为 GamePackage
+//  1. 读取文件内容
+//  2. 从注释头提取元信息（游戏名称等）
+//  3. 从注释中建立 DLC 名称映射表
+//  4. 创建 Lua VM，注册 addappid/setManifestid 回调
+//  5. 执行 Lua 脚本，回调自动收集数据
+//  6. 将收集到的数据组装为 GamePackage
 //
 // 相比旧的正则解析方案，本实现：
 //   - 天然跳过所有注释行（包括 EXCLUDED DLCS 块）

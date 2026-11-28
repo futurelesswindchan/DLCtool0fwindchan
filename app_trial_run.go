@@ -244,7 +244,7 @@ func (a *App) trialOne(appID string, src RepoSource) SourceTrial {
 	if err != nil {
 		t.Status, t.Message = classifyTrialError(err)
 		a.logger.Info("试下载 %s / %s：%s（%v）", appID, src.Name, t.Status, err)
-		
+
 		// 推送失败状态
 		a.logger.Info("[source:progress] 推送 failed 状态: appID=%s, source=%s, message=%s", appID, src.Name, t.Message)
 		runtime.EventsEmit(a.ctx, "source:progress", map[string]any{
@@ -253,7 +253,7 @@ func (a *App) trialOne(appID string, src RepoSource) SourceTrial {
 			"status":  "failed",
 			"message": t.Message,
 		})
-		
+
 		return t
 	}
 

@@ -187,8 +187,7 @@ async function onClearHistory() {
           查看。
         </p>
         <p class="set-hint">
-          发布顺序是蓝奏云先行、GitHub Release 收尾，所以这里一旦提示新版本，
-          安装包必然已经可以下载。
+          新版本会先发布在 GitHub，蓝奏云镜像可能稍晚同步。
         </p>
       </dd>
 

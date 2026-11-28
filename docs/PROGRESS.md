@@ -1,13 +1,56 @@
-# v2.1.0 体验优化进度追踪
+# 进度追踪
 
-> 本文档记录 DECISIONS.md 中 v2.1.0 优化方案的实施进度
+> 原体验优化方案（当时按 v2.1.0 规划）已移出 DECISIONS，原文见 `d1b5bb6` 的 `docs/DECISIONS.md`。
+> 该方案顺延为 v2.2.0 发布，v2.1.0 改为 manifest 写入回归，版本规划见本文件后续章节。
 >
 > 开始日期：2026-09-04  
-> 施工分支：feat/v2.1.0-ux-improvements
+> 施工分支：feat/v2.1.0-ux-improvements（已于 `c477b1e` 合入 main。后续体验优化另开分支，建议 `feat/ux-polish`，分支名不带版本号）
 
 ---
 
-## 🚨 紧急修复
+## 版本规划（2026-11-27 确认）
+
+| 版本 | 内容 | 状态 |
+| :-- | :-- | :-- |
+| `v2.1.0-rc.1` | 线 A 合入后的第一个 tag，验证发布流水线 | 待打 |
+| `v2.1.0` | 线 A + B + C，加上 `main` 上已有但未发布的改动（Bug #1 / #2、依赖安全升级） | 待发布 |
+| `v2.1.x` | 只放 2.1.0 的缺陷修复，按需发布 | 预留 |
+| `v2.2.0` | 下文的体验优化，量大时拆成 2.2.0、2.3.0 分批发 | 顺延 |
+
+---
+
+## v2.1.0：manifest 写入回归
+
+### 线 A：CI 与发布（`ci/pipeline`）
+
+- [x] A1 `docs(decisions): 发布改由 GitHub Actions 构建`（`fbf4c5a`）
+- [x] A2 `chore: 新增 .gitattributes 与 .editorconfig`（`d68cc78`）
+- [x] A3 `chore: 按 .gitattributes 归一化换行`：仓库内本来就是 LF，renormalize 无变化，该提交不存在
+- [x] A4 `style: gofmt`（`dddf7ae`）
+- [x] A5 `build: 修正 wails.json 并将构建资源入库`（`6856fb7`）
+- [x] A6 `ci: 新增 CI 工作流与 Dependabot`（`8b47126`）
+- [x] A7 `ci: 新增 tag 触发的发布工作流`（`1ba1d7b`）
+- [x] A8 `docs: 发布流程改为 GitHub 先行`（`a5ab0b9`）
+- [x] `docs: 重整 PROGRESS`（本文件的这次改版）
+- [ ] 合入 `main`，打 `v2.1.0-rc.1` 并完成发布验收
+
+### 线 B：manifest 准入与源退役（`feat/manifest-gate`）
+
+- [ ] B1 `docs(decisions): 在线源以带 manifest 为准入门槛`
+- [ ] B2 `feat(config): 退役不带 manifest 的 ManifestHub 源`
+- [ ] B3 `feat(repo): 在线清单包不含 manifest 时判为不可用`
+- [ ] B4 `feat(import): 本地导入不含 manifest 时提示`
+- [ ] B5 `docs: 同步源列表与 manifest 准入说明`
+
+### 线 C：manifest 写入 depotcache（`feat/depotcache`）
+
+- [ ] C1 `docs(decisions): depotcache 引用记录存于 StoredPackage`
+- [ ] C2 `feat(depotcache): 新增 depotcache 写入与释放组件`
+- [ ] C3 `feat(package-store): 留存记录 depotcache 认领文件`
+- [ ] C4 `feat(depotcache): 部署与卸载时写入和释放 manifest`
+- [ ] C5 `docs: 同步 depotcache 写入后的注释与架构文档`
+
+### 随 v2.1.0 发布：Bug 修复（已在 `main`，`c477b1e` 合入）
 
 - [x] Bug #1: GamePane 切换闪烁修复
   - 文件：`frontend/src/views/panes/GamePane.vue`
@@ -29,9 +72,17 @@
     - 样式：`trial--trying` 带呼吸动画，`trial--waiting` 半透明
   - 额外：目前只是能跑，实机效果太丑了，需要进一步设计排版与SVG资产
 
+### 随 v2.1.0 发布：依赖安全升级（已在 `main`）
+
+- [x] `116592b` Go 升级到 1.27.0，修复 15 个标准库漏洞
+- [x] `d75b7bf` Wails 升级到 v2.15.0，配合 Go 1.27
+- [x] `54895b1` postcss 升级到 8.5.28，修复 CVE-2026-45623
+
 ---
 
-## 🎯 第一批：快速胜利（Day 1-2）
+## v2.2.0 体验优化（顺延）
+
+### 🎯 第一批：快速胜利（Day 1-2）
 
 - [ ] A1.1: DLC 搜索框
   - 文件：`frontend/src/components/DlcList.vue`
@@ -71,7 +122,7 @@
 
 ---
 
-## 🆕 DLC 名称批量查询服务（Day 2）
+### 🆕 DLC 名称批量查询服务（Day 2）
 
 - [ ] 后端：新增 `BatchGetDLCNames()` 方法
   - 文件：`store_client.go`
@@ -94,7 +145,7 @@
 
 ---
 
-## 🌟 第二批：体验完善（Day 3-5）
+### 🌟 第二批：体验完善（Day 3-5）
 
 - [ ] C1.1: 成功微庆祝动画
   - 文件：`frontend/src/components/ToastHost.vue`
@@ -126,7 +177,7 @@
 
 ---
 
-## 🎨 第三批：锦上添花（待排期）
+### 🎨 第三批：锦上添花（待排期）
 
 - [ ] C1.3: 数字滚动动画（渐进增强）
 - [ ] A5.2: 侧栏箭头导航
@@ -134,7 +185,7 @@
 
 ---
 
-## ⚠️ 需后端配合（待联调）
+### ⚠️ 需后端配合（待联调）
 
 - [ ] A2.2: 各源实时结果展示
   - 需新增 `source:result` 事件
@@ -143,16 +194,23 @@
 
 ---
 
-## 📊 进度统计
+### 📊 进度统计（v2.2.0）
 
-- 总计划项：26 项
-- 已完成：2 项 ✅
+- 总计划项：24 项（原 26 项中 Bug #1、#2 已移到 v2.1.0）
+- 已完成：0 项
 - 进行中：0 项
 - 待开始：24 项
 
 ---
 
 ## 📝 施工日志
+
+### 2026-11-28
+
+- ✅ 线 A（`ci/pipeline`）施工完成：A1–A8 已提交，CI 在该分支上全绿；
+  gofmt 拦截已用临时分支验证（CI 在 gofmt 一步变红，探针分支已删除）
+- ✅ 本地验收 A-1 至 A-5 通过：从零构建、图标、`wails dev` 热更新、构建后工作区干净、CI
+- ⏳ 待办：合入 `main`，打 `v2.1.0-rc.1`，按验收清单 A-6 检查 Release 产物
 
 ### 2026-09-05
 
@@ -176,7 +234,9 @@
 **待实施**
 
 - 方案 B：路由守卫预加载（需测试方案 A 效果后再决定）
-- 清理调试日志（待主人确认效果后）
+- ✅ 清理调试日志（2026-11-28 核实）：`GamePane.vue` 里已经没有 `console.log`。
+  `app_trial_run.go` 第 127、133、236、249、280 行仍有 `[source:progress]` 开头的调试性质 Info 日志，
+  对排查试下载有用，暂不删除。
 
 ### 2026-09-04
 
@@ -184,28 +244,6 @@
 
 - ✅ 创建 PROGRESS.md
 - ✅ Bug #1: GamePane 切换闪烁修复（初步）
-  - 增加 `switching` 标记，在 `watch(appID)` 中设置，防止切换瞬间 `viewState` 跳到错误状态
-- ✅ Bug #2: 实时多源状态追踪
-  - 后端：`app_trial_run.go` 添加 `runtime.EventsEmit` 推送逻辑
-  - 前端：`GamePane.vue` 监听 `source:progress` 事件并实时更新 UI
-  - 添加 `trial--waiting` 和 `trial--trying` 样式，trying 带呼吸动画
-
-**待测试**
-
-- 需要主人实机测试 Bug #1 和 Bug #2 的效果，确认无误后提交 commit
- 项
-- 待开始：24 项
-
----
-
-## 📝 施工日志
-
-### 2026-09-04
-
-**上午**
-
-- ✅ 创建 PROGRESS.md
-- ✅ Bug #1: GamePane 切换闪烁修复
   - 增加 `switching` 标记，在 `watch(appID)` 中设置，防止切换瞬间 `viewState` 跳到错误状态
 - ✅ Bug #2: 实时多源状态追踪
   - 后端：`app_trial_run.go` 添加 `runtime.EventsEmit` 推送逻辑

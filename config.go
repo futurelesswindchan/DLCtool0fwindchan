@@ -64,11 +64,11 @@ type RepoSource struct {
 //   - RepoSources: 在线仓库源列表
 //   - AutoDetect:  启动时是否自动检测注入器环境
 type AppConfig struct {
-	SteamPath  string       `json:"steamPath"`
-	Theme      string       `json:"theme"`
-	LastZipDir string       `json:"lastZipDir"`
+	SteamPath   string       `json:"steamPath"`
+	Theme       string       `json:"theme"`
+	LastZipDir  string       `json:"lastZipDir"`
 	RepoSources []RepoSource `json:"repoSources"`
-	AutoDetect bool         `json:"autoDetect"`
+	AutoDetect  bool         `json:"autoDetect"`
 }
 
 // defaultConfig 返回一份可直接使用的默认配置。
@@ -196,7 +196,7 @@ func homeDataDir() (string, error) {
 // 返回值：
 //   - *ConfigManager: 已完成加载的管理器，任何情况下均非 nil
 //   - error:          仅当数据目录无法创建时返回；配置文件本身的
-//                     缺失或损坏会被降级处理为「使用默认配置」而不报错
+//     缺失或损坏会被降级处理为「使用默认配置」而不报错
 //
 // NOTE: 即使返回 error，也不应视为致命——调用方可选择用内存中的
 // 默认配置继续运行，只是无法持久化。

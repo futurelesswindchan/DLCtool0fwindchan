@@ -1,0 +1,12 @@
+root = true
+
+[*]
+end_of_line = lf
+charset = utf-8
+
+[*.go]
+indent_style = tab
+
+[*.{ts,vue,js,mjs,json,css,md,yml,yaml}]
+indent_style = space
+indent_size = 2

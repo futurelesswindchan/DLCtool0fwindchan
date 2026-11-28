@@ -430,8 +430,8 @@ type storeDetailResponse struct {
 		// Type 区分应用形态：game / dlc / demo / music / video 等。
 		// 搜索结果的过滤依赖此字段，是唯一可靠的判据——按名称猜
 		// （找「DLC」「Demo」字样）会漏掉中文名与非常规命名。
-		Type             string   `json:"type"`
-		Name             string   `json:"name"`
+		Type string `json:"type"`
+		Name string `json:"name"`
 		// IsFree 与 Type 配合识别「序章」「试玩版」这类独立上架的免费衍生品。
 		// 实测 The Riftbreaker 的序章（AppID 1293860）type 就是 game 而非
 		// demo，仅靠 type 无从分辨。
