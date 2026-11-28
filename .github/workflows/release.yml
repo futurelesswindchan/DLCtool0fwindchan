@@ -1,0 +1,207 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# 发布不能并行，也不能被新的 push 取消
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write      # 创建 Release
+      id-token: write      # 来源证明需要 OIDC
+      attestations: write  # 写入来源证明
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # 需要 origin/main 来校验 tag 位置
+          persist-credentials: false
+
+      # NOTE: 这一步刻意不开 $PSNativeCommandUseErrorActionPreference。
+      # git merge-base --is-ancestor 用退出码 1 表示「不是祖先」，需要自己判断 $LASTEXITCODE
+      # 并输出明确的错误信息；开了的话脚本会在那一行直接抛异常，日志里看不出失败原因。
+      # 因此每条原生命令之后都显式检查退出码。
+      - name: Validate tag
+        id: meta
+        run: |
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)(-rc\.\d+)?$') {
+            Write-Output "::error::Tag '$tag' must be vX.Y.Z or vX.Y.Z-rc.N"
+            exit 1
+          }
+          $numeric = $Matches[1]
+          $prerelease = [bool]$Matches[2]
+
+          # checkout 取回的 tag 可能被处理成轻量 tag，这里强制重新取一次原始 tag 对象
+          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::error::Failed to fetch tag '$tag'"
+            exit 1
+          }
+          if ((git cat-file -t $tag) -ne 'tag') {
+            Write-Output "::error::Tag '$tag' must be annotated (git tag -a)"
+            exit 1
+          }
+
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::error::Tag '$tag' does not point to a commit on main"
+            exit 1
+          }
+
+          "tag=$tag"                  >> $env:GITHUB_OUTPUT
+          "version=$($tag.Substring(1))" >> $env:GITHUB_OUTPUT
+          "numeric=$numeric"          >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease"    >> $env:GITHUB_OUTPUT
+          "commit=$(git rev-parse --short=7 HEAD)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # 以下四步与 ci.yml 相同，原样复制，改动时两边同改。
+      # 发布前再完整检查一遍，不依赖「这个提交以前跑过 CI」。
+
+      # Wails CLI 的版本取自 go.mod，避免 CLI 与运行时库版本不一致
+      - name: Install Wails CLI
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $v = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
+          Write-Output "Wails $v"
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$v"
+
+      # 必须在 Go 检查之前：main.go 的 go:embed 需要 frontend/dist 存在
+      - name: Frontend verify and build
+        working-directory: frontend
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run verify
+
+      - name: gofmt
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bad = gofmt -l (git ls-files '*.go')
+          if ($bad) {
+            Write-Output "::error::Files need gofmt:"
+            $bad
+            exit 1
+          }
+
+      - name: go vet and test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go vet ./...
+          go test ./...
+
+      # Windows 资源版本号只能是纯数字，rc 版也只填 X.Y.Z 部分。
+      # 填进 2.1.0-rc.1 会让 wails.exe.manifest 生成不合法的 version，exe 无法启动。
+      - name: Stamp product version
+        run: |
+          $path = 'wails.json'
+          $text = [IO.File]::ReadAllText($path)
+          $new  = $text -replace '"productVersion":\s*"0\.0\.0"', ('"productVersion": "' + '${{ steps.meta.outputs.numeric }}' + '"')
+          if ($new -eq $text) {
+            Write-Output "::error::productVersion placeholder 0.0.0 not found in wails.json"
+            exit 1
+          }
+          [IO.File]::WriteAllText($path, $new)
+
+      - name: Wails build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          $ldflags = @(
+            '-X main.appVersion=${{ steps.meta.outputs.version }}'
+            '-X main.appCommit=${{ steps.meta.outputs.commit }}'
+            "-X main.appBuiltAt=$builtAt"
+            '-X main.appDirty=false'
+            '-w'
+            '-s'
+          ) -join ' '
+          wails build -s -clean -trimpath -ldflags $ldflags
+
+      # appDirty=false 是写死的，这一步保证它属实：除了上面改的版本号，构建前后源码与 tag 完全一致
+      - name: Tracked files unchanged
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dirty = git status --porcelain | Where-Object { $_ -ne ' M wails.json' }
+          if ($dirty) {
+            Write-Output "::error::Build changed tracked files"
+            $dirty
+            exit 1
+          }
+
+      - name: Package
+        id: pkg
+        run: |
+          $name = 'kazeusa-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.commit }}.exe'
+          Move-Item build/bin/kazeusa.exe "build/bin/$name"
+          $exe = Get-Item "build/bin/$name"
+
+          if ($exe.Length -lt 5MB) {
+            Write-Output "::error::Executable is suspiciously small ($($exe.Length) bytes)"
+            exit 1
+          }
+
+          # rc.1 验证通过后，把这里的 warning 改成 error（见 06 A-6）
+          $pv = $exe.VersionInfo.ProductVersion
+          if ($pv -ne '${{ steps.meta.outputs.numeric }}') {
+            Write-Output "::warning::ProductVersion is '$pv', expected '${{ steps.meta.outputs.numeric }}'"
+          }
+
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          # 与 sha256sum 兼容的格式：两个空格，LF，无 BOM
+          [IO.File]::WriteAllText("$PWD/build/bin/SHA256SUMS.txt", "$hash  $name`n")
+          Write-Output "SHA256 $hash  $name"
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: build/bin/${{ steps.pkg.outputs.name }}
+
+      - name: Create release
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $tag = '${{ steps.meta.outputs.tag }}'
+
+          $subject = git tag -l --format='%(contents:subject)' $tag
+          $body    = (git tag -l --format='%(contents:body)' $tag) -join "`n"
+          $footer  = [IO.File]::ReadAllText("$PWD/.github/release-footer.md")
+          [IO.File]::WriteAllText("$PWD/release-notes.md", "$body`n`n$footer")
+
+          $ghArgs = @(
+            'release', 'create', $tag,
+            'build/bin/${{ steps.pkg.outputs.name }}',
+            'build/bin/SHA256SUMS.txt',
+            '--verify-tag',
+            '--title', $subject,
+            '--notes-file', 'release-notes.md'
+          )
+          # prerelease 是 PowerShell [bool] 转成的字符串，值为 True / False
+          if ('${{ steps.meta.outputs.prerelease }}' -eq 'True') { $ghArgs += '--prerelease' } else { $ghArgs += '--latest' }
+          gh @ghArgs
