@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -304,6 +305,9 @@ func classifyTrialError(err error) (status, message string) {
 		return TrialFailed, "未知原因"
 	}
 
+	if errors.Is(err, ErrNoManifest) {
+		return TrialUnsupported, "该源的清单不含 manifest，装上后无法下载"
+	}
 	msg := err.Error()
 	lower := strings.ToLower(msg)
 

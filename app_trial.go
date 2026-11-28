@@ -21,7 +21,13 @@
 
 package main
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrNoManifest 表示在线包解析成功，但缺少符合文件名和大小要求的 manifest。
+var ErrNoManifest = errors.New("清单包不含有效 manifest 文件")
 
 const (
 	// trialMaxConcurrent 是试下载的并发上限。

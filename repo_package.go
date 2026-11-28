@@ -403,7 +403,7 @@ func collectMAUSources(dir string) (*mauSources, error) {
 
 		case manifestFileExt:
 			m := manifestNamePattern.FindStringSubmatch(base)
-			if m == nil {
+			if m == nil || !info.Mode().IsRegular() || info.Size() == 0 {
 				return nil
 			}
 			depotID, manifestID := m[1], m[2]

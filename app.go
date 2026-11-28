@@ -918,6 +918,10 @@ func (a *App) DownloadFromRepo(appID string, sourceName string) (*GamePackage, e
 	// 在解析之后覆写：Lua 路径复用的 processZipFromPath 会将 Source
 	// 填为本地导入（它本是离线入口），此处必须纠正为实际命中的源名。
 	gp.Source = hitSource
+	if len(gp.ManifestFiles) == 0 {
+		a.logger.Warn("源 %s 的 AppID %s 清单包不含有效 manifest", hitSource, appID)
+		return nil, fmt.Errorf("%w（源 %s）", ErrNoManifest, hitSource)
+	}
 	return gp, nil
 }
 
