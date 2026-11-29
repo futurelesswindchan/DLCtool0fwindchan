@@ -521,8 +521,9 @@ func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationRe
 
 	// 留存清单解析结果，使用户重启应用后仍能调整 DLC 勾选。
 	// 与历史同理，写失败不影响部署已然成功这一事实。
+	// NOTE: depotcacheFiles 参数在 C4 接入 depotcache 写入后填入，此处暂传 nil。
 	if a.packages != nil {
-		if err := a.packages.Save(gp, gp.Source); err != nil {
+		if err := a.packages.Save(gp, gp.Source, nil); err != nil {
 			a.logger.Warn("清单留存写入失败，重启后将需重新获取才能调整勾选: %v", err)
 		}
 	}

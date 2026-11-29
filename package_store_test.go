@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,7 +42,7 @@ func TestPackageStoreRoundTrip(t *testing.T) {
 	ps := NewPackageStore(nil)
 	gp := samplePackage()
 
-	if err := ps.Save(gp, "Hubcap Manifest"); err != nil {
+	if err := ps.Save(gp, "Hubcap Manifest", nil); err != nil {
 		t.Fatalf("Save 失败: %v", err)
 	}
 
@@ -127,7 +128,7 @@ func TestPackageStoreDeleteIdempotent(t *testing.T) {
 		t.Errorf("删除不存在的留存不应报错，得到: %v", err)
 	}
 
-	if err := ps.Save(samplePackage(), ""); err != nil {
+	if err := ps.Save(samplePackage(), "", nil); err != nil {
 		t.Fatalf("Save 失败: %v", err)
 	}
 	if err := ps.Delete("780310"); err != nil {
@@ -144,10 +145,152 @@ func TestPackageStoreSaveInvalid(t *testing.T) {
 	withTempDataDir(t)
 	ps := NewPackageStore(nil)
 
-	if err := ps.Save(nil, ""); err == nil {
+	if err := ps.Save(nil, "", nil); err == nil {
 		t.Error("nil 清单包应被拒绝")
 	}
-	if err := ps.Save(&GamePackage{}, ""); err == nil {
+	if err := ps.Save(&GamePackage{}, "", nil); err == nil {
 		t.Error("缺少 MainAppID 的清单包应被拒绝")
+	}
+}
+
+// TestDepotcacheFilesRoundTrip 验证 DepotcacheFiles 写入读出一致；nil 写入后读出 []。
+func TestDepotcacheFilesRoundTrip(t *testing.T) {
+	withTempDataDir(t)
+	ps := NewPackageStore(nil)
+	gp := samplePackage()
+
+	files := []string{"111_222.manifest", "333_444.manifest"}
+	if err := ps.Save(gp, "MAU", files); err != nil {
+		t.Fatalf("Save 失败: %v", err)
+	}
+	stored, err := ps.Load("780310")
+	if err != nil || stored == nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	if len(stored.DepotcacheFiles) != 2 {
+		t.Fatalf("DepotcacheFiles 数 = %d，期望 2", len(stored.DepotcacheFiles))
+	}
+	if stored.DepotcacheFiles[0] != "111_222.manifest" {
+		t.Errorf("DepotcacheFiles[0] = %q，期望 111_222.manifest", stored.DepotcacheFiles[0])
+	}
+
+	// nil 写入后读出应为空切片，不是 null
+	gp2 := &GamePackage{MainAppID: "111111", MainKey: "k"}
+	if err := ps.Save(gp2, "", nil); err != nil {
+		t.Fatalf("Save nil 失败: %v", err)
+	}
+	stored2, _ := ps.Load("111111")
+	if stored2 == nil || stored2.DepotcacheFiles == nil {
+		t.Error("nil 写入后 DepotcacheFiles 应归一化为空切片，不是 nil")
+	}
+}
+
+// TestDepotcacheFilesLegacyFormat 验证旧格式（无 depotcacheFiles 字段）可正常读出，字段为空切片。
+func TestDepotcacheFilesLegacyFormat(t *testing.T) {
+	withTempDataDir(t)
+	ps := NewPackageStore(nil)
+
+	// 手写一个没有 depotcacheFiles 字段的旧格式 JSON
+	path := packagePath("780310")
+	if path == "" {
+		t.Fatal("数据目录不可用")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("建目录失败: %v", err)
+	}
+	legacy := `{"savedAt":"2026-01-01T00:00:00Z","source":"old","package":{"mainAppID":"780310","mainKey":"k","gameName":"g","depots":[],"dlcs":[],"luaContent":"","manifestFiles":[],"source":""}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatalf("写旧格式失败: %v", err)
+	}
+
+	stored, err := ps.Load("780310")
+	if err != nil || stored == nil {
+		t.Fatalf("旧格式 Load 失败: %v", err)
+	}
+	if stored.DepotcacheFiles == nil {
+		t.Error("旧格式读出 DepotcacheFiles 应为空切片，不是 nil")
+	}
+	if len(stored.DepotcacheFiles) != 0 {
+		t.Errorf("旧格式 DepotcacheFiles 应为空，得到 %v", stored.DepotcacheFiles)
+	}
+}
+
+// makePkgDir 在 t.TempDir() 下创建一个 packages 子目录，直接写入 StoredPackage JSON，
+// 返回目录路径。用于绕开 appDataDir() 对 exe 路径的依赖，让测试完全自包含。
+func makePkgDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "packages")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("创建 packages 目录失败: %v", err)
+	}
+	return dir
+}
+
+// writeStoredPackageJSON 把 StoredPackage 直接落盘到指定目录，文件名 <appID>.json。
+func writeStoredPackageJSON(t *testing.T, dir, appID string, files []string) {
+	t.Helper()
+	gp := &GamePackage{MainAppID: appID, MainKey: "k"}
+	sp := StoredPackage{
+		SavedAt:         "2026-01-01T00:00:00Z",
+		Source:          "",
+		Package:         gp,
+		DepotcacheFiles: files,
+	}
+	data, err := json.MarshalIndent(sp, "", "  ")
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, appID+".json"), data, 0o644); err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+}
+
+// TestClaimedDepotcacheFiles 验证汇总排除指定 AppID 且汇总其余认领。
+func TestClaimedDepotcacheFiles(t *testing.T) {
+	dir := makePkgDir(t)
+	writeStoredPackageJSON(t, dir, "111111", []string{"a_1.manifest", "b_2.manifest"})
+	writeStoredPackageJSON(t, dir, "222222", []string{"b_2.manifest", "c_3.manifest"})
+	writeStoredPackageJSON(t, dir, "333333", []string{"d_4.manifest"})
+
+	// 排除 111111，应汇总 222222 + 333333 的认领
+	claimed, err := claimedDepotcacheFilesIn(dir, "111111")
+	if err != nil {
+		t.Fatalf("ClaimedDepotcacheFiles 返回错误: %v", err)
+	}
+	if claimed["a_1.manifest"] {
+		t.Error("111111 的文件不应出现在结果中")
+	}
+	if !claimed["b_2.manifest"] || !claimed["c_3.manifest"] || !claimed["d_4.manifest"] {
+		t.Errorf("其余认领未汇总，got=%v", claimed)
+	}
+}
+
+// TestClaimedDepotcacheFilesDirNotExist 验证目录不存在时返回空集合而不是错误。
+func TestClaimedDepotcacheFilesDirNotExist(t *testing.T) {
+	nonexistent := filepath.Join(t.TempDir(), "no_such_dir")
+
+	claimed, err := claimedDepotcacheFilesIn(nonexistent, "111111")
+	if err != nil {
+		t.Errorf("目录不存在应返回空集合，不应报错，got: %v", err)
+	}
+	if len(claimed) != 0 {
+		t.Errorf("目录不存在应返回空集合，got %v", claimed)
+	}
+}
+
+// TestClaimedDepotcacheFilesCorruptedEntry 验证有一个损坏的 JSON 时返回错误，同时返回其余部分结果。
+func TestClaimedDepotcacheFilesCorruptedEntry(t *testing.T) {
+	dir := makePkgDir(t)
+	writeStoredPackageJSON(t, dir, "111111", []string{"a_1.manifest"})
+	// 手写一个损坏的 JSON
+	os.WriteFile(filepath.Join(dir, "222222.json"), []byte("{broken"), 0o644)
+
+	claimed, err := claimedDepotcacheFilesIn(dir, "999999")
+	if err == nil {
+		t.Error("有损坏条目时应返回错误")
+	}
+	// 同时仍应返回正常条目的部分结果
+	if !claimed["a_1.manifest"] {
+		t.Error("损坏条目不应影响其他正常留存的汇总")
 	}
 }
