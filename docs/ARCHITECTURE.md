@@ -109,6 +109,7 @@
 ├── fileutil.go ← 公共文件基建（原子写入 / 临时目录清理 / 路径工具）
 ├── deployer.go ← 部署目标接口（抽象"把文件放到哪里"）
 ├── deployer_ost.go ← OST 部署器实现（放到 config/lua/）
+├── depotcache.go ← manifest 写入 depotcache 与按认领关系释放（与注入器无关）
 ├── detector.go ← 注入器环境检测接口
 ├── detector_ost.go ← OST 环境检测实现
 ├── repo_client.go ← 清单仓库客户端（多源查找 + 镜像回退）
@@ -136,6 +137,7 @@
 | `fileutil.go`      | `atomicWriteFile` 原子写入、WebView2 目录解析、临时目录兜底清理                 |
 | `deployer.go`      | 定义"部署"接口：把 Lua 文件放到注入器能读的目录                                 |
 | `deployer_ost.go`  | OST 实现：写入 `<Steam>/config/lua/<GameName>_<AppID>.lua`，tmp+rename 原子写入 |
+| `depotcache.go`    | 把清单包的 `.manifest` 写入 `<Steam>/depotcache/`，按认领关系释放，见 5.9       |
 | `detector.go`      | 定义"检测"接口：注入器是否安装就绪                                              |
 | `detector_ost.go`  | OST 实现：检查 `dwmapi.dll` + `xinput1_4.dll` + `OpenSteamTool.dll` 是否存在    |
 | `repo_client.go`   | 多源查找与下载清单包，产出 `GamePackage`，与本地导入同出口                      |
@@ -767,9 +769,10 @@ MAU fork 单个仓库就有上万个分支（bingyu50 实测 13131，2026-07-29�
 
 ```go
 type StoredPackage struct {
-    SavedAt string       // 写入时刻，RFC 3339 字符串
-    Source  string       // 获取来源的源名称，本地导入时为空
-    Package *GamePackage
+    SavedAt         string       // 写入时刻，RFC 3339 字符串
+    Source          string       // 获取来源的源名称，本地导入时为空
+    Package         *GamePackage
+    DepotcacheFiles []string     // 本清单认领的 depotcache 文件名（不含路径），旧留存读出为空切片
 }
 ```
 
@@ -808,6 +811,45 @@ type StoredPackage struct {
 - `InstallDLCs` 与 `RemoveDLCs` 在检出外部声明时会改写返回文案。卸载场景返回的是
   **失败**而非成功，前端不应将其视为异常，而应如实呈现「已删除自己的文件，
   但游戏可能仍在库中」并列出需手动处理的文件名
+
+### 5.9 depotcache 写入
+
+Steam 下载某个 Depot 时，若 `<Steam>/depotcache/` 里已有 `<depotID>_<manifestID>.manifest`，
+就直接读取本地文件，不再向服务器请求 manifest 请求码。上游请求码服务失效后，
+这个目录是 manifest 到达 Steam 的唯一途径。`depotcache.go` 与 `Deployer` 平级，
+不实现 `Deployer` 接口：这是 Steam 自身的机制，换注入器时它不用动。
+
+**认领规则**。每份 `StoredPackage` 的 `DepotcacheFiles` 记录它认领的文件名。
+一份清单认领某个文件，需满足其一：
+
+1. 本次由本工具写入；
+2. 文件已存在，且已被本清单的旧记录或另一份留存认领。
+
+已存在但无人认领的文件（Steam 为正版游戏放的、v1 遗留的、用户手动放的）一律不认领，永不删除。
+第 2 条用来覆盖共享 Depot：A、B 两个游戏共用 VC Redist `228989`，A 写入后 B 部署时发现文件已存在，
+B 必须也记下它，否则卸载 A 时会以为没人在用，把 B 正在用的文件删掉。
+不存计数器，「有没有别人在用」在需要时扫描全部留存现场算出。
+
+**写入**（`InstallDLCs`，`depotMu` 内）：
+
+1. 读自己的旧认领与他人认领；
+2. 逐个 manifest 写入：先看 target，再看 src。target 已存在就不写、不覆盖，按认领规则处理；
+   target 不存在才从 src 复制（流式复制，rename 前再查一次 target）；
+3. 部署 lua。失败则回滚本次新写入的文件；
+4. 留存连同认领一起落盘；
+5. 旧认领中本次不再需要的文件，在留存落盘成功且读他人认领无误时释放。
+
+先 manifest 后 lua：lua 一落盘注入器就开始响应，manifest 未就位时首次下载请求会失败。
+先看 target 再看 src：用户隔天调整勾选时，`ManifestFiles` 的临时路径早已被清理，
+先看 src 会把全部文件判成失败，再被释放步骤删掉。
+首次部署写入包内全部 manifest，不按勾选来写，原因同上：临时目录 24 小时后清理，之后补勾 DLC 时源文件已不在。
+
+**释放**（`RemoveDLCs`，`depotMu` 内）：先删 lua，再删 manifest。
+只删本清单认领、且不在他人认领里的文件，文件名须匹配 `manifestNamePattern`，防止被手改的留存指向 depotcache 以外的路径。
+
+**拿不准就不删**。读取其他留存失败时，本次跳过全部删除，只写入和认领。
+留存 `Save` 失败时不释放旧认领，也不回滚已写入的 manifest（lua 已生效，manifest 必须留着）。
+老用户在 v2.1 之前入库的留存没有认领记录，卸载时不会释放任何文件，下次部署或调整勾选时补上记录。
 
 ---
 
@@ -1328,5 +1370,5 @@ v2.0 不提供自动迁移。用户需要：
 1. 卸载 SteamTools（使用其自带卸载程序）
 2. 删除 `<Steam>/config/stplug-in/` 目录
 3. 删除 `<Steam>/config/config.vdf`（Steam 会自动重新生成）
-4. 清空 `<Steam>/depotcache/` 中的旧 manifest
+4. 清空 `<Steam>/depotcache/` 中的旧 manifest（这是 v1.4 → v2.0 时的说明；v2.1 起本工具只会删除自己写入的文件，用户不必再手动清空）
 5. 按照新教程安装 OpenSteamTool + kazeusa v2.0

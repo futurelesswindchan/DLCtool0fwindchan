@@ -45,11 +45,13 @@
 
 ### 线 C：manifest 写入 depotcache（`feat/depotcache`）
 
-- [ ] C1 `docs(decisions): depotcache 引用记录存于 StoredPackage`
-- [ ] C2 `feat(depotcache): 新增 depotcache 写入与释放组件`
-- [ ] C3 `feat(package-store): 留存记录 depotcache 认领文件`
-- [ ] C4 `feat(depotcache): 部署与卸载时写入和释放 manifest`
-- [ ] C5 `docs: 同步 depotcache 写入后的注释与架构文档`
+- [x] C1 `docs(decisions): depotcache 引用记录存于 StoredPackage`（`c34ec04`）
+- [x] C2 `feat(depotcache): 新增 depotcache 写入与释放组件`（`9d4a122`，`go test ./...` 通过）
+- [x] C3 `feat(package-store): 留存记录 depotcache 认领文件`（`a7cb756`，`Save` 增加第三个参数，`frontend/wailsjs` 已重新生成）
+- [x] C4 `feat(depotcache): 部署与卸载时写入和释放 manifest`（`go test ./...` 通过，含共享 Depot 的组合测试）
+- [x] C5 `docs: 同步 depotcache 写入后的注释与架构文档`
+- [ ] 实机验收 `06` C-1～C-9，通过后合入 `main`
+- [ ] README 铁律第一条与三层架构图同步（`07` §1），线 C 合入后、打 `v2.1.0` 前单独一个提交
 
 ### 随 v2.1.0 发布：Bug 修复（已在 `main`，`c477b1e` 合入）
 
