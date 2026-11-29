@@ -14,8 +14,8 @@ package main
 // DepotInfo 表示一个 Steam Depot 的完整信息。
 //
 // Depot 是 Steam 内容分发系统的基本单元，每个 Depot 对应一组游戏文件。
-// 本工具只将密钥与 manifest ID 写入生成的 Lua 脚本，由注入器接管后续流程——
-// 既不写 config.vdf，也不向 depotcache 复制 manifest 文件。
+// 本工具将密钥与 manifest ID 写入生成的 Lua 脚本，由注入器接管后续流程；
+// 不写 config.vdf，manifest 文件由 depotcache.go 写入 Steam 的 depotcache 目录。
 //
 // 字段说明：
 //   - DepotID:       Depot 的唯一数字标识符（如 "1234567"）
@@ -78,7 +78,9 @@ type DLCInfo struct {
 //   - Depots:        所有有效 Depot 的列表（必须同时具备密钥和 manifest）
 //   - DLCs:          所有可安装 DLC 的列表
 //   - LuaContent:    原始 Lua 文件的完整文本内容
-//   - ManifestFiles: 解压后 manifest 文件的本地临时路径列表
+//   - ManifestFiles: 解压后 manifest 文件的本地临时路径列表。只含文件名合规
+//     且非空的文件。路径指向临时目录，24 小时后可能失效，持久的认领记录见
+//     StoredPackage.DepotcacheFiles
 //   - Source:        清单的来源，取 RepoSource.Name 或 SourceLocalImport。
 //     由产出该清单包的路径负责填充，部署时透传至 GameRecord
 type GamePackage struct {

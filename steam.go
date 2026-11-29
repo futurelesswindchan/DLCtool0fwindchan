@@ -9,7 +9,7 @@
 //
 // 移除的能力及其去向：
 //   - 写 config.vdf         → 不再需要，OST 自行管理 depot 密钥
-//   - 复制 manifest         → 不再需要，OST 自动下载至 depotcache
+//   - 复制 manifest         → 2026-11-27 恢复，由 depotcache.go 写入（上游码源失效）
 //   - 关闭 Steam 进程       → 不再需要，OST 热重载 500ms 内生效
 //   - 追加 Steamtools.lua   → 改由 deployer_ost.go 写独立文件
 //   - DLC 安装状态检测      → 改为读取 <Steam>/config/lua/ 下的部署产物
@@ -34,9 +34,9 @@ import (
 // 预期的包格式：所有文件位于压缩包根目录，含一个 .lua 与若干 .manifest。
 // 解压时以 filepath.Base 提取文件名，忽略包内的目录结构。
 //
-// manifest 文件仍会被解压出来，但 v2.0 不再将其复制到 depotcache——
-// 保留提取逻辑是为了让前端能展示「这个包附带了几个 manifest」，
-// 以及在 OST 上游 API 全部失效时用户可手动取用。
+// 解压出来的 manifest 由 depotcache.go 写入 Steam 的 depotcache 目录。
+// 返回列表只含文件名合规（<depotID>_<manifestID>.manifest）且非空的文件，
+// 因此其中每一项都能直接用 filepath.Base 当作 depotcache 里的文件名。
 //
 // 安全校验（清单包来源不可控，以下检查不可省略）：
 //   - 跳过目录条目

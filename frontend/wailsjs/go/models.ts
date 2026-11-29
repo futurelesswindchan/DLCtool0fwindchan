@@ -371,6 +371,7 @@ export namespace main {
 	    savedAt: string;
 	    source: string;
 	    package?: GamePackage;
+	    depotcacheFiles: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new StoredPackage(source);
@@ -381,6 +382,7 @@ export namespace main {
 	        this.savedAt = source["savedAt"];
 	        this.source = source["source"];
 	        this.package = this.convertValues(source["package"], GamePackage);
+	        this.depotcacheFiles = source["depotcacheFiles"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

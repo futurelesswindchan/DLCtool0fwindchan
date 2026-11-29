@@ -72,20 +72,24 @@ func TestInstallSuccessMessage(t *testing.T) {
 			"注入器只会采用其中一份密钥。若下载时提示解密失败，请删除多余的文件"
 		warning = "。注意：这个清单包不含 manifest 文件，Steam 下载游戏内容时可能失败"
 	)
+	const failedWarning = "。有 3 个 manifest 未能写入 Steam 目录，相关内容可能无法下载"
 	cases := []struct {
 		name       string
 		external   []string
 		noManifest bool
+		failed     int
 		want       string
 	}{
-		{"无附加提示", nil, false, plain},
-		{"仅外部声明", []string{"other.lua"}, false, conflict},
-		{"仅缺 manifest", nil, true, plain + warning},
-		{"两者同时出现", []string{"other.lua"}, true, conflict + warning},
+		{"无附加提示", nil, false, 0, plain},
+		{"仅外部声明", []string{"other.lua"}, false, 0, conflict},
+		{"仅缺 manifest", nil, true, 0, plain + warning},
+		{"外部声明与缺 manifest", []string{"other.lua"}, true, 0, conflict + warning},
+		{"仅写入失败", nil, false, 3, plain + failedWarning},
+		{"三者同时出现", []string{"other.lua"}, true, 3, conflict + warning + failedWarning},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := installSuccessMessage(2, c.external, c.noManifest); got != c.want {
+			if got := installSuccessMessage(2, c.external, c.noManifest, c.failed); got != c.want {
 				t.Errorf("提示为 %q，期望 %q", got, c.want)
 			}
 		})
