@@ -55,6 +55,16 @@ type App struct {
 	repo     *RepoClient
 	packages *PackageStore
 
+	// depotcache 负责把 manifest 写入 <Steam>/depotcache/ 并按认领关系释放。
+	// 无内部状态，Steam 路径由每次调用传入。
+	depotcache *depotcacheWriter
+
+	// depotMu 串行化 InstallDLCs 与 RemoveDLCs 中「读认领 → 写/删 → 存留存」的整段操作。
+	//
+	// 否则两个游戏同时部署时，双方读到的他人认领都不含对方本次写入的共享 Depot，
+	// 之后卸载其中一个就可能误删另一个正在用的 manifest。
+	depotMu sync.Mutex
+
 	// trials 缓存试下载的结果与产物，使用户选定源后无需二次下载。
 	// 进程内缓存，退出即丢弃——试下载产物的价值仅限于当次决策。
 	trials *trialCache
@@ -89,7 +99,9 @@ func NewApp() *App {
 		store:    NewStoreClient(logger),
 		repo:     NewRepoClient(config, logger),
 		packages: NewPackageStore(logger),
-		trials:   newTrialCache(),
+
+		depotcache: &depotcacheWriter{logger: logger},
+		trials:     newTrialCache(),
 	}
 	app.rebuildDeployer()
 
@@ -489,25 +501,65 @@ func (a *App) processZipFromPath(zipPath string) (*GamePackage, error) {
 // 返回值：
 //   - *OperationResult: 操作结果，Message 可直接展示
 //
-// 与 v1.4 的根本差异：不再关闭 Steam、不写 config.vdf、不复制 manifest。
-// 只写一个 .lua 文件，注入器会在 500ms 内自行热重载并刷新 Steam 库，
-// 因此提示文案可以直接告诉用户「已添加到库」而无需要求重启。
+// 与 v1.4 的差异：不关闭 Steam、不改写 Steam 已有的文件。只新增两类文件：
+// manifest 写入 depotcache，然后写一个 .lua，注入器会在 500ms 内自行热重载
+// 并刷新 Steam 库，因此提示文案可以直接告诉用户「已添加到库」而无需要求重启。
+//
+// 写入顺序是先 manifest 后 lua：lua 一旦落盘，注入器立即开始响应，
+// 此时 manifest 若还没就位，Steam 的首次下载请求会因拿不到 manifest 而失败。
 //
 // 部署成功后才写历史记录——顺序颠倒会导致部署失败却留下记录，
 // 用户在历史里看到一个实际不存在的条目。
+//
+// 并发：「读认领 → 写 manifest → 部署 → 存留存 → 释放」整段在 depotMu 内执行。
+// 否则两个游戏同时部署时，双方读到的他人认领都不含对方本次写入的共享 Depot，
+// 之后卸载其中一个就可能误删另一个正在用的文件。
 func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationResult {
 	if gp == nil || gp.MainAppID == "" {
 		return failure("清单包无效，请重新导入")
 	}
-	if a.steamPath() == "" {
+	steamPath := a.steamPath()
+	if steamPath == "" {
 		return failure("尚未设置 Steam 路径，请先在设置中指定")
 	}
+
+	a.depotMu.Lock()
+	defer a.depotMu.Unlock()
 
 	a.logger.Info("开始部署：%s (AppID %s)，选中 DLC %d 项",
 		gp.GameName, gp.MainAppID, len(selectedAppIDs))
 
+	// 没有留存仓库就无处记录认领，写进去的文件会变成永远删不掉的无主文件，
+	// 所以此时整个跳过 depotcache 写入。NewApp 总会创建它，这里只是防御。
+	trackDepot := a.depotcache != nil && a.packages != nil
+
+	var (
+		own       []string        // 自己的旧认领
+		others    map[string]bool // 他人认领
+		othersErr error           // 读取他人认领失败时为非 nil，此时禁止一切删除
+		res       claimResult
+	)
+	if trackDepot {
+		if stored, err := a.packages.Load(gp.MainAppID); err != nil {
+			// 读不出旧记录就当作空：旧文件变成无主文件，只会泄漏，不会误删。
+			a.logger.Warn("读取旧的 depotcache 认领记录失败，按无记录处理: %v", err)
+		} else if stored != nil {
+			own = stored.DepotcacheFiles
+		}
+		others, othersErr = a.packages.ClaimedDepotcacheFiles(gp.MainAppID)
+		if othersErr != nil {
+			a.logger.Warn("读取其他清单的 depotcache 认领记录失败，本次不会删除任何 manifest: %v", othersErr)
+		}
+
+		// 先写 manifest，再写 lua。
+		res = a.depotcache.Write(steamPath, gp.ManifestFiles, own, others)
+	}
+
 	deployedPath, err := a.deployer.Deploy(gp, selectedAppIDs)
 	if err != nil {
+		if trackDepot {
+			a.depotcache.Rollback(steamPath, res.Written)
+		}
 		a.logger.Error("部署失败: %v", err)
 		return failure(fmt.Sprintf("部署失败：%v", err))
 	}
@@ -519,12 +571,30 @@ func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationRe
 		}
 	}
 
-	// 留存清单解析结果，使用户重启应用后仍能调整 DLC 勾选。
+	// 留存清单解析结果，使用户重启应用后仍能调整 DLC 勾选，同时记下本次认领的 manifest。
 	// 与历史同理，写失败不影响部署已然成功这一事实。
-	// NOTE: depotcacheFiles 参数在 C4 接入 depotcache 写入后填入，此处暂传 nil。
+	// 此处失败也不回滚 manifest：lua 已经生效，manifest 必须留着，否则游戏无法下载。
+	// 代价是这些文件变成无主文件，以后不会被删除，属可接受的泄漏。
+	saved := false
 	if a.packages != nil {
-		if err := a.packages.Save(gp, gp.Source, nil); err != nil {
+		if err := a.packages.Save(gp, gp.Source, res.Claimed); err != nil {
 			a.logger.Warn("清单留存写入失败，重启后将需重新获取才能调整勾选: %v", err)
+		} else {
+			saved = true
+		}
+	}
+
+	// 释放这份清单旧认领中、本次不再需要的文件。
+	// 只在留存已落盘且他人认领读取无误时才删：Save 失败时磁盘上的记录还是旧认领，
+	// 此时删文件会让记录指向已删除的文件；读不出他人认领时则无法确认有没有别人在用。
+	if trackDepot && len(own) > 0 {
+		stale := subtractNames(own, res.Claimed)
+		switch {
+		case len(stale) == 0:
+		case othersErr != nil || !saved:
+			a.logger.Warn("跳过释放 %d 个旧 manifest（认领记录不完整或留存未写入）", len(stale))
+		default:
+			a.depotcache.Release(steamPath, stale, others)
 		}
 	}
 
@@ -546,13 +616,32 @@ func (a *App) InstallDLCs(gp *GamePackage, selectedAppIDs []string) *OperationRe
 		a.logger.Warn("本地导入的 AppID %s 清单包不含有效 manifest，Steam 下载内容时可能失败", gp.MainAppID)
 	}
 
-	return success(installSuccessMessage(len(selectedAppIDs), external, noManifest))
+	if len(res.Failed) > 0 {
+		a.logger.Warn("AppID %s 有 %d 个 manifest 未能写入 Steam 目录: %s",
+			gp.MainAppID, len(res.Failed), strings.Join(res.Failed, ", "))
+	}
+
+	return success(installSuccessMessage(len(selectedAppIDs), external, noManifest, len(res.Failed)))
+}
+
+// subtractNames 返回 a 中不在 b 里的文件名，保持 a 的顺序。
+func subtractNames(a, b []string) []string {
+	drop := toSet(b)
+	var out []string
+	for _, name := range a {
+		if _, ok := drop[name]; !ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // installSuccessMessage 组合部署成功后的提示：一条主消息加若干附加提示，用句号连接。
 //
-// 各提示互不覆盖：外部声明冲突与缺少 manifest 可能同时成立，用户需要同时看到。
-func installSuccessMessage(selected int, external []string, noManifest bool) string {
+// 各提示互不覆盖：外部声明冲突、缺少 manifest、manifest 写入失败可能同时成立，用户需要同时看到。
+//
+// 参数 failedManifests 是应写入 depotcache 但失败的 manifest 个数，0 表示没有。
+func installSuccessMessage(selected int, external []string, noManifest bool, failedManifests int) string {
 	var parts []string
 	if len(external) > 0 {
 		parts = append(parts, fmt.Sprintf(
@@ -564,6 +653,9 @@ func installSuccessMessage(selected int, external []string, noManifest bool) str
 	}
 	if noManifest {
 		parts = append(parts, "注意：这个清单包不含 manifest 文件，Steam 下载游戏内容时可能失败")
+	}
+	if failedManifests > 0 {
+		parts = append(parts, fmt.Sprintf("有 %d 个 manifest 未能写入 Steam 目录，相关内容可能无法下载", failedManifests))
 	}
 	return strings.Join(parts, "。")
 }
@@ -579,13 +671,21 @@ func installSuccessMessage(selected int, external []string, noManifest bool) str
 // 调用顺序为「先删文件，再删记录」。若反过来，删记录成功而删文件失败
 // 会留下一个孤儿清单文件——它不出现在历史里，界面上也没有任何入口
 // 能清理它，用户只能手动去 Steam 目录翻找。
+//
+// manifest 的释放排在 lua 删除之后：lua 还在时 Steam 仍可能用到这些 manifest。
+// 只删这份清单自己认领、且没有其他清单认领的文件；读不出其他清单的认领记录时
+// 跳过全部删除。整段在 depotMu 内执行，原因见 InstallDLCs。
 func (a *App) RemoveDLCs(mainAppID string) *OperationResult {
 	if mainAppID == "" {
 		return failure("缺少游戏 AppID")
 	}
-	if a.steamPath() == "" {
+	steamPath := a.steamPath()
+	if steamPath == "" {
 		return failure("尚未设置 Steam 路径，请先在设置中指定")
 	}
+
+	a.depotMu.Lock()
+	defer a.depotMu.Unlock()
 
 	a.logger.Info("开始移除 AppID %s 的清单", mainAppID)
 
@@ -593,6 +693,17 @@ func (a *App) RemoveDLCs(mainAppID string) *OperationResult {
 	// 必须在删除前查，删除后自己的文件已不在，无从区分「本就只有外部文件」
 	// 与「删掉了自己的那份」。
 	external := a.externalDeclarations(mainAppID)
+
+	// 认领记录在留存里，必须在 packages.Delete 之前读出来。
+	// 读失败或没有留存（v2.1 之前入库的老用户）时 stored 为 nil，下面不会释放任何文件。
+	var stored *StoredPackage
+	if a.packages != nil {
+		var err error
+		if stored, err = a.packages.Load(mainAppID); err != nil {
+			a.logger.Warn("读取 depotcache 认领记录失败，卸载时不会删除 manifest: %v", err)
+			stored = nil
+		}
+	}
 
 	if err := a.deployer.Remove(mainAppID); err != nil {
 		a.logger.Error("移除清单失败: %v", err)
@@ -602,6 +713,15 @@ func (a *App) RemoveDLCs(mainAppID string) *OperationResult {
 	if a.history != nil {
 		if err := a.history.Delete(mainAppID); err != nil {
 			a.logger.Warn("移除安装记录失败: %v", err)
+		}
+	}
+
+	// lua 已删，再释放 manifest。失败不影响卸载结果，只记日志。
+	if a.depotcache != nil && stored != nil && len(stored.DepotcacheFiles) > 0 {
+		if others, err := a.packages.ClaimedDepotcacheFiles(mainAppID); err != nil {
+			a.logger.Warn("读取其他清单的 depotcache 认领记录失败，已跳过 manifest 释放: %v", err)
+		} else {
+			a.depotcache.Release(steamPath, stored.DepotcacheFiles, others)
 		}
 	}
 
