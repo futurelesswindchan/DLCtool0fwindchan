@@ -145,7 +145,7 @@ function openGame(appID: string) {
 
     <!--
       公告区：仅在 idle 态（未搜索、无结果）显示，搜索中或有结果时让位。
-      三张卡复用书脊色条语言（与 EnvBanner / Toast 同一体系）。
+      各卡复用书脊色条语言（与 EnvBanner / Toast 同一体系）。
 
       ┌─ 更新公告时的操作指引 ───────────────────────────────────────────────┐
       │                                                                   │
@@ -172,14 +172,63 @@ function openGame(appID: string) {
       └───────────────────────────────────────────────────────────────────┘
     -->
     <div v-if="search.status === 'idle'" class="board">
-      <!-- 公告卡：v2.0.0 正式版寄语 -->
+      <!-- 公告卡：v2.1.0 紧急更新说明 -->
       <section class="board__card board__card--accent">
-        <h2 class="board__title">欢迎使用Kazeusa（风兔盒） v2.0.0</h2>
+        <h2 class="board__title">Kazeusa（风兔盒） v2.1.0：紧急更新</h2>
         <p class="board__body">
-          这是V2的第一个正式版本。从最初的想法到现在，感谢每一位陪伴咱走到这里的朋友。
+          先跟大家说一下情况：OST 内置的 manifest 下载服务现在用不了啦。DLC
+          还能入库出现在 Steam 库里，可是对于独立 Depot 的 DLC
+          会出现下载失败无网络的情况。
         </p>
         <p class="board__body">
-          风兔盒会持续维护，有问题欢迎反馈，有建议欢迎告诉咱。希望它能帮到你，也希望你玩得开心(・ω・)
+          所以这一版小风酱让风兔盒来代劳：入库时把 manifest 直接放进 Steam 的
+          depotcache 目录，这样带独立 Depot 的 DLC 也就可以正常下载了。
+        </p>
+        <p class="board__body">
+          放文件的规矩跟以前一样：已经有的文件不会覆盖，卸载时只删风兔盒自己放进去的。两个游戏共用的
+          Depot（比如 VC 运行库）会等最后一个用它的游戏卸载了才删(・ω・)
+        </p>
+      </section>
+
+      <!-- 建议卡：搭配 KazeFork -->
+      <section class="board__card board__card--accent">
+        <h2 class="board__title">从这一版开始，建议搭配 KazeFork 版 OST</h2>
+        <p class="board__body">
+          小风酱自己维护了一个 OST 的修复分支，叫
+          OpenSteamTool-KazeFork。风兔盒之后会尽量配合它来用，所以能的话建议优先装这个版本。
+          咱会对这个版本的 OST 进行长期的签名维护工作，详情请看 B 站动态和
+          GitHub 仓库~
+        </p>
+        <p class="board__body">
+          风兔盒不会帮你安装或更新注入器，这部分依旧还是要自己动手哦。
+        </p>
+      </section>
+
+      <!-- 变更卡：清单源与本地导入 -->
+      <section class="board__card board__card--accent">
+        <h2 class="board__title">清单源和本地导入的小变化</h2>
+        <p class="board__body">
+          ManifestHub 的两个源因为不带 manifest，已经遗憾离场了awa。
+          设置里会自动把它们去掉，其他源的 Token 和启用状态都不会动。
+        </p>
+        <p class="board__body">
+          在线源取到的包里一个 manifest
+          都没有时，试取对比会显示「不适用」，不会推荐，也不能从它入库。
+        </p>
+        <p class="board__body">
+          本地导入的 zip 没有 manifest
+          也还是能入库，只是成功提示里会提醒一句「Steam
+          下载游戏内容时可能失败」。
+        </p>
+      </section>
+
+      <!-- 注意卡：升级须知 -->
+      <section class="board__card board__card--accent">
+        <p class="board__warn-text">
+          <strong>v2.1.0 升级前入库的游戏没有 manifest 记录</strong
+          >，所以会出现无法下载独立 Depot DLC
+          的情况，想补上只需重新获取一次清单就好。 如果还是不行，建议清理一下
+          Steam 下载缓存~
         </p>
       </section>
 

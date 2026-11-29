@@ -50,8 +50,10 @@
 - [x] C3 `feat(package-store): 留存记录 depotcache 认领文件`（`a7cb756`，`Save` 增加第三个参数，`frontend/wailsjs` 已重新生成）
 - [x] C4 `feat(depotcache): 部署与卸载时写入和释放 manifest`（`24f48e0`，`go test ./...` 通过，含共享 Depot 的组合测试）
 - [x] C5 `docs: 同步 depotcache 写入后的注释与架构文档`（`f4d0acb`）
-- [x] 实机验收 `06` C-1～C-9 通过
-- [ ] README 铁律第一条与三层架构图同步（`07` §1），线 C 合入后、打 `v2.1.0` 前单独一个提交
+- [x] 实机验收 `06` C-1～C-9 通过；线 C 合入 `main`（`56c8059`，2026-11-29）
+- [x] README 铁律第一条与三层架构图同步（`07` §1），线 C 合入后、打 `v2.1.0` 前完成
+- [x] 首页公告换为 v2.1.0 文案（`SearchPane.vue`），保留主人修改后的四张卡
+- [x] 原交接中的已知问题摘出至 `docs/KNOWN-ISSUES.md`，供后续版本跟踪
 
 ### 随 v2.1.0 发布：Bug 修复（已在 `main`，`c477b1e` 合入）
 
