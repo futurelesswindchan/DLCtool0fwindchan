@@ -10,6 +10,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,4 +157,73 @@ func fileExists(path string) bool {
 		return false
 	}
 	return !info.IsDir()
+}
+
+// atomicCopyFile 以原子方式将 src 的内容复制到 dst。
+//
+// 与 atomicWriteFile 策略相同（写 .tmp → Sync → Rename），但采用流式复制，
+// 不把整个文件读进内存——单个 manifest 可达 10MB 以上。
+//
+// 安全约束：rename 前再检查一次 dst 是否已存在。两次检查之间 Steam 可能
+// 刚好写入同名文件，Windows 上 os.Rename 会覆盖已存在的目标，
+// 所以这个二次检查不能省。若 dst 已存在，删掉 .tmp 并返回 os.ErrExist。
+//
+// 参数：
+//   - src: 源文件完整路径
+//   - dst: 目标文件完整路径，其所在目录会被自动创建
+//
+// 返回值：
+//   - error: 目录创建、复制、同步或重命名任一环节失败时返回；
+//     dst 已存在时返回 os.ErrExist
+func atomicCopyFile(src, dst string) error {
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建目录失败 %s: %w", dir, err)
+	}
+
+	tmpPath := dst + TempFileSuffix
+	_ = os.Remove(tmpPath)
+
+	if err := copyAndSync(src, tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	// 二次检查：rename 前确认 dst 仍不存在。
+	if fileExists(dst) {
+		_ = os.Remove(tmpPath)
+		return os.ErrExist
+	}
+
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("提交文件失败 %s: %w", dst, err)
+	}
+
+	return nil
+}
+
+// copyAndSync 流式复制 src 到 dst 并强制刷盘。
+func copyAndSync(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return fmt.Errorf("打开源文件失败 %s: %w", src, err)
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return fmt.Errorf("创建临时文件失败 %s: %w", dst, err)
+	}
+	defer out.Close()
+
+	if _, err := io.Copy(out, in); err != nil {
+		return fmt.Errorf("复制文件内容失败 %s → %s: %w", src, dst, err)
+	}
+
+	if err := out.Sync(); err != nil {
+		return fmt.Errorf("同步临时文件到磁盘失败 %s: %w", dst, err)
+	}
+
+	return nil
 }

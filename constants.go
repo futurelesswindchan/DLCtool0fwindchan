@@ -26,6 +26,12 @@ const (
 
 	// SteamRegistryValueName 是注册表中存储 Steam 安装路径的值名称。
 	SteamRegistryValueName = "SteamPath"
+
+	// DepotcacheDirName 是 Steam 安装目录下存放 manifest 的子目录名。
+	//
+	// Steam 下载某个 Depot 时，若此目录中已有对应的 <depotID>_<manifestID>.manifest，
+	// 就直接读取本地文件，不再向服务器请求 manifest 请求码。
+	DepotcacheDirName = "depotcache"
 )
 
 // ============================================================
