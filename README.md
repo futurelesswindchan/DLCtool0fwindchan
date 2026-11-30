@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/kazeusa.svg" width="840" alt="KAZEUSA Logo" />
   <br>
-  <h1>风兔盒 (KAZEUSA)</h1>
+  <h1>风兔盒</h1>
 
   <p>
     <img src="https://img.shields.io/badge/Wails-v2.15+-red.svg?style=flat&logo=wails" alt="Wails" />
@@ -10,6 +10,10 @@
     <img src="https://img.shields.io/badge/Go-1.27.0+-%2300ADD8.svg?style=flat&logo=go&logoColor=white" alt="Go" />
     <img src="https://img.shields.io/badge/Powered_by-OpenSteamTool-2ea44f.svg?style=flat&logo=steam&logoColor=white" alt="Powered by OST" />
     <img src="https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey.svg?style=flat" alt="License" />
+  </p>
+
+  <p>
+    <b>简体中文</b> | <a href="README.en.md">English</a>
   </p>
 </div>
 
@@ -38,7 +42,7 @@
 
 你好呀——！👋 欢迎来到风风的 DLC 魔法工坊 v2.1 时代！
 
-在 V2 版本中，本作正式更名为 **「风兔盒 (kazeusa)」**。  
+在 V2 版本中，本作正式更名为 **「风兔盒」**。  
 它不再是过去那个包揽一切的“注入器配置工具”，而是进化成为了一个强大且克制的 **Steam 游戏 DLC 清单/解密密钥管理器**。
 
 为了绝对的稳定与安全，咱们设计了严谨的 **三层解耦架构**：
