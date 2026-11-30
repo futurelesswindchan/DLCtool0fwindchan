@@ -187,7 +187,7 @@ Deepest respect and gratitude to the amazing projects and developers shining beh
         <br/>
         <a href="https://wails.io/">
           <!-- Official Wails Logo -->
-          <img src="https://wails.io/img/wails-logo-horizontal.svg" width="360" alt="Wails Logo">
+          <img src="https://wails.io/assets/wails-logo-light.svg" width="360" alt="Wails Logo">
           <br/>
           <h3>Wails</h3>
         </a>

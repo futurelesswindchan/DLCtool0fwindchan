@@ -186,7 +186,7 @@ Release 里的 EXE 由 GitHub Actions 根据对应 tag 的源码自动构建，�
         <br/>
         <a href="https://wails.io/">
           <!-- Wails 的官方 Logo -->
-          <img src="https://wails.io/img/wails-logo-horizontal.svg" width="360" alt="Wails Logo">
+          <img src="https://wails.io/assets/wails-logo-light.svg" width="360" alt="Wails Logo">
           <br/>
           <h3>Wails</h3>
         </a>
